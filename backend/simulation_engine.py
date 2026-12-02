@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -56,6 +57,7 @@ class SimulationEngine:
         self.running: bool = False
         self.paused: bool = False
         self.speed: float = float(os.getenv("SIMULATION_SPEED", "2.0"))
+        self._base_tick_seconds: float = float(os.getenv("SIMULATION_BASE_TICK_SECONDS", "10.0"))
         self.cursor: int = 0
         self.ticks_processed: int = 0
         self.last_tick_at: str | None = None
@@ -63,6 +65,7 @@ class SimulationEngine:
         self.alerts_generated: int = 0
         self._task: asyncio.Task | None = None
         self._lock = asyncio.Lock()
+        self._sync_lock = threading.RLock()
         self._rng = np.random.default_rng(42)
 
         self._timestamps: list[str] = []
@@ -212,6 +215,10 @@ class SimulationEngine:
         }
 
     def step_once(self) -> dict[str, Any]:
+        with self._sync_lock:
+            return self._step_once_locked()
+
+    def _step_once_locked(self) -> dict[str, Any]:
         self._ensure_loaded()
         if not self._timestamps:
             return {"stepped": False, "reason": "Simulation data files are missing."}
@@ -424,38 +431,40 @@ class SimulationEngine:
         }
 
     def jump(self, target: Literal["start", "first_fever"] | int) -> dict[str, Any]:
-        self._ensure_loaded()
-        if not self._timestamps:
+        with self._sync_lock:
+            self._ensure_loaded()
+            if not self._timestamps:
+                return self.status()
+            if target == "start":
+                self.cursor = 0
+            elif target == "first_fever":
+                # Jump just 2 slots prior to the first Watch/Fever transition across any child
+                found_idx = 0
+                for idx, ts in enumerate(self._timestamps):
+                    slot = self._by_slot[ts]
+                    if any(
+                        item["personalized_state"] in {"Watch", "Fever"}
+                        for item in slot.values()
+                    ):
+                        found_idx = max(0, idx - 2)
+                        break
+                self.cursor = found_idx
+            elif isinstance(target, int):
+                # Interpret integer 8..30 as replay day number
+                day_offset = max(0, min(22, target - 8))
+                self.cursor = min(len(self._timestamps) - 1, day_offset * 48)
+            self._last_states.clear()
             return self.status()
-        if target == "start":
-            self.cursor = 0
-        elif target == "first_fever":
-            # Jump just 2 slots prior to the first Watch/Fever transition across any child
-            found_idx = 0
-            for idx, ts in enumerate(self._timestamps):
-                slot = self._by_slot[ts]
-                if any(
-                    item["personalized_state"] in {"Watch", "Fever"}
-                    for item in slot.values()
-                ):
-                    found_idx = max(0, idx - 2)
-                    break
-            self.cursor = found_idx
-        elif isinstance(target, int):
-            # Interpret integer 8..30 as replay day number
-            day_offset = max(0, min(22, target - 8))
-            self.cursor = min(len(self._timestamps) - 1, day_offset * 48)
-        self._last_states.clear()
-        return self.status()
 
     def reset(self) -> dict[str, Any]:
-        self.cursor = 0
-        self.ticks_processed = 0
-        self.alerts_generated = 0
-        self._last_states.clear()
-        self._last_temps.clear()
-        self.mode = "historical_replay"
-        return self.status()
+        with self._sync_lock:
+            self.cursor = 0
+            self.ticks_processed = 0
+            self.alerts_generated = 0
+            self._last_states.clear()
+            self._last_temps.clear()
+            self.mode = "historical_replay"
+            return self.status()
 
     def status(self) -> dict[str, Any]:
         self._ensure_loaded()
@@ -470,7 +479,7 @@ class SimulationEngine:
             "running": self.running,
             "paused": self.paused,
             "speed": self.speed,
-            "tick_interval_seconds": round(max(0.5, 10.0 / max(self.speed, 0.25)), 2),
+            "tick_interval_seconds": round(max(0.5, self._base_tick_seconds / max(self.speed, 0.25)), 2),
             "cursor": self.cursor,
             "total_replay_slots": len(self._timestamps),
             "current_sim_slot": current_slot,
@@ -492,7 +501,7 @@ class SimulationEngine:
             except Exception:
                 # Keep background simulator resilient; transient errors don't crash lifespan loop.
                 pass
-            interval = max(0.5, 10.0 / max(self.speed, 0.25))
+            interval = max(0.5, self._base_tick_seconds / max(self.speed, 0.25))
             await asyncio.sleep(interval)
 
     def start_background(self) -> None:
