@@ -64,6 +64,18 @@ def send_push(token: str, title: str, body: str, data: dict) -> str:
     message = messaging.Message(
         notification=messaging.Notification(title=title, body=body),
         data={key: str(value) for key, value in data.items()},
+        android=messaging.AndroidConfig(
+            priority="high",
+            notification=messaging.AndroidNotification(
+                channel_id="fever-alerts",
+                click_action="OPEN_ALERTS",
+            ),
+        ),
+        apns=messaging.APNSConfig(
+            payload=messaging.APNSPayload(
+                aps=messaging.Aps(sound="default", badge=1),
+            ),
+        ),
         token=token,
     )
     return messaging.send(message, app=app)

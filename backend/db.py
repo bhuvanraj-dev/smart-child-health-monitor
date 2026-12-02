@@ -452,24 +452,35 @@ def save_live_reading(
     note: str | None,
     device_id: str | None = None,
     data_quality: str = "valid",
+    dedup_minutes: int = 1,
 ) -> dict[str, Any] | None:
     parsed_timestamp = datetime.fromisoformat(timestamp)
-    window_start = (parsed_timestamp - timedelta(minutes=1)).isoformat(
+    window_start = (parsed_timestamp - timedelta(minutes=dedup_minutes)).isoformat(
         timespec="microseconds"
     )
-    window_end = (parsed_timestamp + timedelta(minutes=1)).isoformat(
+    window_end = (parsed_timestamp + timedelta(minutes=dedup_minutes)).isoformat(
         timespec="microseconds"
     )
     with _connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
-        duplicate = connection.execute(
-            """
-            SELECT 1 FROM live_readings
-            WHERE child_id = ? AND timestamp BETWEEN ? AND ?
-            LIMIT 1
-            """,
-            (child_id, window_start, window_end),
-        ).fetchone()
+        if dedup_minutes > 0:
+            duplicate = connection.execute(
+                """
+                SELECT 1 FROM live_readings
+                WHERE child_id = ? AND timestamp BETWEEN ? AND ?
+                LIMIT 1
+                """,
+                (child_id, window_start, window_end),
+            ).fetchone()
+        else:
+            duplicate = connection.execute(
+                """
+                SELECT 1 FROM live_readings
+                WHERE child_id = ? AND timestamp = ?
+                LIMIT 1
+                """,
+                (child_id, timestamp),
+            ).fetchone()
         if duplicate is not None:
             return None
         cursor = connection.execute(

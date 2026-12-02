@@ -15,12 +15,17 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from backend import db
+from backend.assistant import router as assistant_router
+from backend.auth_api import is_demo_auth_enabled
 from backend.auth_api import router as auth_router
 from backend.data_api import router as data_api_router
 from backend.fcm import push_status, send_push, send_push_to_tokens
 from backend.live import router as live_data_router
 from backend.platform_api import router as platform_router
+from backend.prediction import router as prediction_router
 from backend.reports import router as reports_router
+from backend.simulation_engine import engine as sim_engine
+from backend.simulation_engine import router as simulation_router
 from backend.ws import manager as ws_manager
 from backend.ws import router as ws_router
 
@@ -71,7 +76,14 @@ def missing_required_data_files() -> list[str]:
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     db.initialize_db()
     app.state.missing_data_files = missing_required_data_files()
+    auto_sim = os.getenv(
+        "SIMULATION_AUTO_START",
+        "0" if os.getenv("PYTEST_CURRENT_TEST") else "1",
+    )
+    if auto_sim.strip().lower() in {"1", "true", "yes"} and not app.state.missing_data_files:
+        sim_engine.start_background()
     yield
+    await sim_engine.stop_background()
 
 
 app = FastAPI(title="Smart Child Health Monitor Alerts", lifespan=lifespan)
@@ -179,6 +191,9 @@ app.include_router(auth_router)
 app.include_router(data_api_router)
 app.include_router(live_data_router)
 app.include_router(platform_router)
+app.include_router(simulation_router)
+app.include_router(prediction_router)
+app.include_router(assistant_router)
 app.include_router(reports_router)
 app.include_router(ws_router)
 
@@ -373,7 +388,7 @@ def get_alerts(
 
 
 @app.get("/health")
-def health() -> dict[str, str | int]:
+def health() -> dict[str, str | int | bool]:
     push_enabled, _ = push_status()
     advice_mode = os.getenv("ADVICE_MODE", "template").strip().lower()
     advice_status = (
@@ -388,6 +403,8 @@ def health() -> dict[str, str | int]:
         "cooldown_minutes": COOLDOWN_MINUTES,
         "advice": advice_status,
         "ws_connections": ws_manager.active_connection_count(),
+        "demo_auth_enabled": is_demo_auth_enabled(),
+        "simulation_running": sim_engine.running and not sim_engine.paused,
     }
 
 

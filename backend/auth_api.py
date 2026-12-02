@@ -80,7 +80,21 @@ class PasswordResetConfirmRequest(BaseModel):
         return _validate_email(value)
 
 
-def _auth_response(user: dict[str, Any]) -> dict[str, Any]:
+def is_demo_auth_enabled() -> bool:
+    return os.getenv("DEMO_AUTH_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
+
+
+class DemoLoginRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=120)
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, value: str) -> str:
+        return _validate_email(value)
+
+
+def _auth_response(user: dict[str, Any], *, demo_mode: bool = False) -> dict[str, Any]:
     clean = sanitize_user(user)
     return {
         "access_token": create_access_token(clean),
@@ -88,6 +102,7 @@ def _auth_response(user: dict[str, Any]) -> dict[str, Any]:
         "token_type": "bearer",
         "user": clean,
         "child_ids": db.list_user_child_ids(clean["id"]),
+        "demo_mode": demo_mode,
     }
 
 
@@ -137,6 +152,37 @@ def login(payload: LoginRequest) -> dict[str, Any]:
             detail="Account is deactivated.",
         )
     return _auth_response(user)
+
+
+@router.post("/demo-login")
+def demo_login(payload: DemoLoginRequest) -> dict[str, Any]:
+    if not is_demo_auth_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Development demo authentication is disabled.",
+        )
+    user = db.get_user_by_email(payload.email)
+    if user is None:
+        local_name = payload.email.split("@", 1)[0].replace(".", " ").title() or "Demo Parent"
+        user = db.create_user(
+            email=payload.email,
+            full_name=f"{local_name} (Demo)",
+            password_hash=hash_password(payload.password),
+            role="parent",
+        )
+    for index in range(1, 11):
+        child_id = f"child_{index}"
+        db.upsert_child_profile(
+            child_id=child_id,
+            display_name=f"Child {index}",
+            is_simulated=True,
+        )
+        db.link_parent_child(
+            parent_id=int(user["id"]),
+            child_id=child_id,
+            relationship="demo_guardian",
+        )
+    return _auth_response(user, demo_mode=True)
 
 
 @router.post("/refresh")

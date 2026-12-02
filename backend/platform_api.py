@@ -715,6 +715,9 @@ def get_widget_summary(
     child_id: str | None = Query(default=None, pattern=r"^[A-Za-z0-9_]{1,30}$"),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
+    from backend.prediction import predict_for_child
+    from backend.simulation_engine import engine as sim_engine
+
     if child_id is not None:
         require_child_access(child_id, user)
         target_ids = [child_id]
@@ -722,9 +725,17 @@ def get_widget_summary(
         target_ids = _visible_child_ids(user)
 
     items = []
+    total_active_alerts = 0
     for cid in target_ids:
         summary = _build_child_summary(cid)
         last_valid = summary["last_valid_reading"]
+        pred = predict_for_child(cid, horizon_hours=12)
+        total_active_alerts += int(summary["active_alerts_count"])
+        pred_summary = (
+            f"{pred['risk_percent']:.0f}% ({pred['risk_category']}) in {pred['horizon_hours']}h"
+            if pred.get("risk_percent") is not None
+            else "Insufficient data"
+        )
         items.append(
             {
                 "child_id": cid,
@@ -740,9 +751,38 @@ def get_widget_summary(
                 "last_updated": summary["last_valid_timestamp"],
                 "data_source": summary["data_source"],
                 "active_alerts_count": summary["active_alerts_count"],
+                "fever_risk": pred.get("estimated_risk"),
+                "risk_percent": pred.get("risk_percent"),
+                "risk_category": pred.get("risk_category", "Insufficient data"),
+                "forecast_horizon_hours": pred.get("horizon_hours", 12),
+                "prediction_summary": pred_summary,
             }
         )
+
+    with_temp = [item for item in items if item["temperature_c"] is not None]
+    highest_temp_child = (
+        max(with_temp, key=lambda item: float(item["temperature_c"])) if with_temp else None
+    )
+    with_risk = [item for item in items if item["fever_risk"] is not None]
+    highest_risk_child = (
+        max(with_risk, key=lambda item: float(item["fever_risk"])) if with_risk else None
+    )
+
+    overall_status = "Normal"
+    if any(item["health_status"] == "Fever" for item in items):
+        overall_status = "Fever"
+    elif any(item["health_status"] == "Watch" for item in items):
+        overall_status = "Watch"
+    elif not items:
+        overall_status = "No data"
+
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "simulation_active": sim_engine.running and not sim_engine.paused,
+        "overall_status": overall_status,
+        "total_children": len(items),
+        "total_active_alerts": total_active_alerts,
+        "highest_temp_child": highest_temp_child,
+        "highest_risk_child": highest_risk_child,
         "children": items,
     }
