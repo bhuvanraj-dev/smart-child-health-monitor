@@ -8,11 +8,14 @@
     <link rel="stylesheet" href="dashboard.css">
     <link rel="stylesheet" href="parent.css">
     <link rel="stylesheet" href="clinician.css">
+    <link rel="stylesheet" href="monitoring.css">
     <script src="firebase-config.js"></script>
     <script src="vendor/chart.umd.min.js"></script>
+    <script type="module" src="theme.js"></script>
     <script type="module" src="dashboard.js"></script>
     <script type="module" src="parent.js"></script>
     <script type="module" src="clinician.js"></script>
+    <script type="module" src="monitoring.js"></script>
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#0E6B7A">
     <link rel="icon" href="icons/icon-192.png">
@@ -35,6 +38,18 @@
         </a>
         <div class="header-actions">
           <span class="data-source-badge" id="header-data-source">Simulated dataset</span>
+          <span class="ws-pill ws-offline" id="ws-status-pill" role="status">WS: Offline</span>
+          <div class="theme-controls">
+            <select id="theme-select" class="theme-select" aria-label="Color theme preference">
+              <option value="system">Theme: Auto</option>
+              <option value="light">Theme: Light</option>
+              <option value="dark">Theme: Dark</option>
+            </select>
+            <button id="theme-toggle" class="button button-secondary btn-xs" type="button" aria-pressed="false">☾ Dark mode</button>
+          </div>
+          <span id="auth-user-pill" class="data-source-badge" hidden></span>
+          <button id="auth-open-btn" class="button button-secondary btn-xs" type="button">Parent sign in</button>
+          <button id="auth-logout-btn" class="button button-secondary btn-xs" type="button" hidden>Sign out</button>
           <label class="presentation-toggle">
             <input id="presentation-mode" type="checkbox">
             Presentation mode
@@ -48,11 +63,38 @@
         Not a medical device. Consult a doctor if you are worried about a child.
       </div>
 
+      <section id="overview-strip" class="overview-strip" aria-label="Live monitoring overview">
+        <div id="auth-callout" class="auth-callout">
+          <div>
+            <strong>Real-time parent monitoring workspace:</strong> Sign in or create a parent account to connect WebSocket live streams, child profiles, devices, alerts, and PDF reports. Existing simulated tabs remain accessible without sign-in.
+          </div>
+          <button id="auth-callout-btn" class="button button-primary btn-xs" type="button">Sign in / Register</button>
+        </div>
+        <div id="overview-cards-wrap" hidden>
+          <div class="overview-header">
+            <p class="eyebrow">REAL-TIME PLATFORM OVERVIEW</p>
+            <button id="overview-refresh-btn" class="button button-secondary btn-xs" type="button">Refresh overview</button>
+          </div>
+          <div class="overview-grid">
+            <article class="overview-card"><span>Total children</span><strong id="ov-total-children">0</strong><small>Authorized profiles</small></article>
+            <article class="overview-card"><span>Monitoring devices</span><strong id="ov-active-devices">0</strong><small>Registered sensors</small></article>
+            <article class="overview-card"><span>Online devices</span><strong id="ov-online-devices">0</strong><small>Connected now</small></article>
+            <article class="overview-card"><span>Offline / No data</span><strong id="ov-offline-devices">0</strong><small>Requires attention</small></article>
+            <article class="overview-card"><span>Active alerts</span><strong id="ov-active-alerts">0</strong><small>Unresolved transitions</small></article>
+            <article class="overview-card"><span>Recent readings (24h)</span><strong id="ov-recent-readings">0</strong><small>Live &amp; test inputs</small></article>
+          </div>
+        </div>
+      </section>
+
       <nav class="tabs" role="tablist" aria-label="Dashboard sections">
         <button id="tab-parent" class="tab-button" type="button" role="tab" aria-selected="true" aria-controls="panel-parent">Parent view</button>
         <button id="tab-clinician" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-clinician" tabindex="-1">Clinician view</button>
         <button id="tab-live" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-live" tabindex="-1">Compare</button>
         <button id="tab-evaluation" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-evaluation" tabindex="-1">Results</button>
+        <button id="tab-realtime" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-realtime" tabindex="-1">Live monitoring</button>
+        <button id="tab-profiles" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-profiles" tabindex="-1">Child profiles</button>
+        <button id="tab-analytics" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-analytics" tabindex="-1">Analytics &amp; Reports</button>
+        <button id="tab-operations" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-operations" tabindex="-1">Alerts &amp; Devices</button>
         <button id="tab-about" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-about" tabindex="-1">About</button>
       </nav>
 
@@ -452,6 +494,333 @@
         <p class="evaluation-disclaimer">Results are from simulated data and show how the methods behave, not clinical performance.</p>
       </section>
 
+      <section id="panel-realtime" class="tab-panel" role="tabpanel" aria-labelledby="tab-realtime" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">REAL-TIME SYNCHRONIZATION</p>
+            <div class="title-row">
+              <h1>Enhanced live monitoring</h1>
+              <span id="rt-data-source" class="data-source-badge">No data yet</span>
+              <span id="rt-device-badge" class="device-badge device-nodata">No data received</span>
+            </div>
+          </div>
+          <p class="section-description">WebSocket-synchronized child readings, connectivity state, and staleness safeguards.</p>
+        </div>
+
+        <div id="rt-auth-required" class="inline-error" hidden>
+          Please sign in with your parent account to view real-time child health streams.
+        </div>
+
+        <section class="card controls-card">
+          <div class="mon-form-grid">
+            <label>Child profile
+              <select id="rt-child-select"><option value="">Select child…</option></select>
+            </label>
+            <label>Submit test / live temperature (C)
+              <input id="rt-ingest-temp" type="number" min="34" max="42" step="0.1" placeholder="36.8">
+            </label>
+            <label>Data source
+              <select id="rt-ingest-source">
+                <option value="test">Test input</option>
+                <option value="thermometer_manual">Manual thermometer</option>
+                <option value="device">Device</option>
+                <option value="script">Script</option>
+              </select>
+            </label>
+            <div>
+              <button id="rt-ingest-btn" class="button button-primary" type="button">Send reading</button>
+            </div>
+          </div>
+          <p id="rt-ingest-status" class="state-message" role="status"></p>
+        </section>
+
+        <div id="rt-stale-warning" class="stale-warning" role="alert" hidden>
+          Warning: Readings are stale or device is disconnected. Showing the last valid reading only — do not treat it as a current reading.
+        </div>
+
+        <section class="mon-grid-3">
+          <article class="card">
+            <h2>Current / Last valid reading</h2>
+            <div id="rt-status-badge" class="parent-status-badge"></div>
+            <div class="parent-temperature"><strong id="rt-temp-value">—</strong><span>C</span></div>
+            <p id="rt-temp-freshness" class="state-message">Waiting for reading…</p>
+          </article>
+          <article class="card">
+            <h2>Reading metadata</h2>
+            <dl class="reading-details">
+              <div><dt>Last valid timestamp</dt><dd id="rt-last-ts">—</dd></div>
+              <div><dt>Expected baseline</dt><dd id="rt-expected">—</dd></div>
+              <div><dt>Fixed 38 C rule</dt><dd id="rt-fixed-state">—</dd></div>
+              <div><dt>Temperature trend</dt><dd id="rt-trend">—</dd></div>
+            </dl>
+          </article>
+          <article class="card">
+            <h2>Device &amp; baseline status</h2>
+            <dl class="reading-details">
+              <div><dt>Device</dt><dd id="rt-device-id">—</dd></div>
+              <div><dt>Connectivity</dt><dd id="rt-device-status">—</dd></div>
+              <div><dt>Baseline learning</dt><dd id="rt-baseline-status">—</dd></div>
+              <div><dt>Active alerts</dt><dd id="rt-active-alerts">0</dd></div>
+            </dl>
+          </article>
+        </section>
+
+        <section class="card chart-card">
+          <div class="card-heading">
+            <div>
+              <h2>Live temperature trend</h2>
+              <p id="rt-chart-meta" class="state-message">Updates automatically via WebSocket.</p>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="rt-live-chart" role="img" aria-label="Real-time child temperature trend"></canvas>
+          </div>
+        </section>
+      </section>
+
+      <section id="panel-profiles" class="tab-panel" role="tabpanel" aria-labelledby="tab-profiles" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">FAMILY &amp; PROFILES</p>
+            <h1>Child profiles</h1>
+          </div>
+          <p class="section-description">Manage linked children, baselines, co-parents, devices, and recent readings.</p>
+        </div>
+
+        <section class="card controls-card">
+          <h2>Add or link a child profile</h2>
+          <form id="profile-create-form" class="mon-form-grid">
+            <label>Child ID
+              <input id="pf-new-id" type="text" maxlength="30" pattern="[A-Za-z0-9_]+" placeholder="child_maya" required>
+            </label>
+            <label>Display name
+              <input id="pf-new-name" type="text" maxlength="80" placeholder="Maya" required>
+            </label>
+            <label>Age (months)
+              <input id="pf-new-age" type="number" min="0" max="240" placeholder="36">
+            </label>
+            <div>
+              <button class="button button-primary" type="submit">Save &amp; link child</button>
+            </div>
+          </form>
+          <p id="pf-form-msg" class="state-message" role="status"></p>
+        </section>
+
+        <div id="profiles-grid" class="child-cards-grid"></div>
+
+        <section id="profile-detail-card" class="card" hidden>
+          <div class="card-heading">
+            <div>
+              <h2 id="pf-detail-title">Child details</h2>
+              <p id="pf-detail-meta" class="state-message"></p>
+            </div>
+            <span id="pf-detail-status" class="status-badge status-normal">Normal</span>
+          </div>
+          <div class="mon-grid-3">
+            <div>
+              <h3>Personalized baseline</h3>
+              <dl class="reading-details">
+                <div><dt>Status</dt><dd id="pf-baseline-status">—</dd></div>
+                <div><dt>Mean (a)</dt><dd id="pf-baseline-a">—</dd></div>
+                <div><dt>Residual SD</dt><dd id="pf-baseline-sd">—</dd></div>
+              </dl>
+            </div>
+            <div>
+              <h3>Monitoring device</h3>
+              <dl class="reading-details">
+                <div><dt>Device ID</dt><dd id="pf-device-id">—</dd></div>
+                <div><dt>Connectivity</dt><dd id="pf-device-conn">—</dd></div>
+                <div><dt>Last seen</dt><dd id="pf-device-seen">—</dd></div>
+              </dl>
+            </div>
+            <div>
+              <h3>Invite co-parent / guardian</h3>
+              <form id="pf-invite-form" class="modal-form">
+                <label>Guardian email
+                  <input id="pf-invite-email" type="email" placeholder="coparent@example.com" required>
+                </label>
+                <button class="button button-secondary btn-xs" type="submit">Link guardian</button>
+              </form>
+              <p id="pf-guardians-list" class="state-message"></p>
+            </div>
+          </div>
+          <div class="mon-grid-2">
+            <div>
+              <h3>Historical readings</h3>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>Timestamp</th><th>Temp</th><th>State</th><th>Source</th></tr></thead>
+                  <tbody id="pf-readings-body"></tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <h3>Recent alerts</h3>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>Time</th><th>Level</th><th>Temp</th><th>Status</th></tr></thead>
+                  <tbody id="pf-alerts-body"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <section id="panel-analytics" class="tab-panel" role="tabpanel" aria-labelledby="tab-analytics" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">TRENDS &amp; REPORTING</p>
+            <h1>Health analytics &amp; PDF reports</h1>
+          </div>
+          <p class="section-description">Daily, weekly, and monthly temperature trends, distributions, and downloadable reports.</p>
+        </div>
+
+        <section class="card controls-card">
+          <div class="filter-row">
+            <label>Child
+              <select id="an-child-select"><option value="">Select child…</option></select>
+            </label>
+            <label>Grouping
+              <select id="an-period-select">
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+              </select>
+            </label>
+            <label>Start date
+              <input id="an-start-date" type="date">
+            </label>
+            <label>End date
+              <input id="an-end-date" type="date">
+            </label>
+            <button id="an-load-btn" class="button button-primary" type="button">Apply filters</button>
+            <button id="an-pdf-btn" class="button button-secondary" type="button">Download PDF report</button>
+          </div>
+          <p id="an-status" class="state-message" role="status"></p>
+        </section>
+
+        <section class="mon-grid-2">
+          <article class="card">
+            <h2>Temperature trend (avg / min / max)</h2>
+            <div class="chart-wrap"><canvas id="an-trend-chart" role="img" aria-label="Temperature trend analytics chart"></canvas></div>
+          </article>
+          <article class="card">
+            <h2>Health-status distribution</h2>
+            <div class="chart-wrap"><canvas id="an-status-chart" role="img" aria-label="Health status distribution chart"></canvas></div>
+          </article>
+        </section>
+        <section class="card">
+          <h2>Reading &amp; alert frequency</h2>
+          <div class="chart-wrap"><canvas id="an-frequency-chart" role="img" aria-label="Reading and alert frequency chart"></canvas></div>
+        </section>
+      </section>
+
+      <section id="panel-operations" class="tab-panel" role="tabpanel" aria-labelledby="tab-operations" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">OPERATIONS &amp; VALIDATION</p>
+            <h1>Alerts, devices &amp; data quality</h1>
+          </div>
+          <p class="section-description">Acknowledge or resolve alerts, inspect device connectivity, and review validation outcomes.</p>
+        </div>
+
+        <section class="card table-card">
+          <div class="card-heading">
+            <h2>Alert management</h2>
+            <div class="filter-row">
+              <label>Status
+                <select id="ops-alert-status">
+                  <option value="">All</option>
+                  <option value="active">Active</option>
+                  <option value="acknowledged">Acknowledged</option>
+                  <option value="resolved">Resolved</option>
+                </select>
+              </label>
+              <button id="ops-refresh-btn" class="button button-secondary btn-xs" type="button">Refresh</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Child</th>
+                  <th>Category</th>
+                  <th>Reading</th>
+                  <th>Alert time</th>
+                  <th>Status</th>
+                  <th>Acknowledged</th>
+                  <th>Resolved</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="ops-alerts-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card table-card">
+          <h2>Device management</h2>
+          <form id="ops-device-form" class="mon-form-grid">
+            <label>Device ID
+              <input id="dev-id-input" type="text" maxlength="60" placeholder="therm_room_1" required>
+            </label>
+            <label>Child ID
+              <select id="dev-child-select"><option value="">Unassigned</option></select>
+            </label>
+            <label>Label
+              <input id="dev-label-input" type="text" maxlength="80" placeholder="Nursery sensor" required>
+            </label>
+            <div>
+              <button class="button button-primary" type="submit">Register device</button>
+            </div>
+          </form>
+          <p id="ops-device-msg" class="state-message" role="status"></p>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Device ID</th>
+                  <th>Child</th>
+                  <th>Status</th>
+                  <th>Last seen</th>
+                  <th>Last valid reading</th>
+                  <th>Data quality / error</th>
+                </tr>
+              </thead>
+              <tbody id="ops-devices-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card table-card">
+          <h2>Data quality &amp; validation outcomes</h2>
+          <div class="counter-grid">
+            <article class="counter-card"><span>Missing gaps</span><strong id="dq-missing">0</strong></article>
+            <article class="counter-card"><span>Invalid readings</span><strong id="dq-invalid">0</strong></article>
+            <article class="counter-card"><span>Duplicate readings</span><strong id="dq-duplicate">0</strong></article>
+            <article class="counter-card"><span>Stale indicators</span><strong id="dq-stale">0</strong></article>
+            <article class="counter-card"><span>Sensor errors</span><strong id="dq-errors">0</strong></article>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Recorded at</th>
+                  <th>Child</th>
+                  <th>Device</th>
+                  <th>Source</th>
+                  <th>Outcome</th>
+                  <th>Temp</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody id="ops-dq-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
       <section id="panel-about" class="tab-panel" role="tabpanel" aria-labelledby="tab-about" hidden>
         <div class="section-heading">
           <div>
@@ -484,6 +853,34 @@
         </section>
       </section>
     </main>
+    <div id="auth-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" hidden>
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="auth-modal-title">Parent account sign in</h2>
+          <button id="auth-close-btn" class="button button-secondary btn-xs" type="button">Close</button>
+        </div>
+        <div class="modal-tabs">
+          <button id="auth-mode-login" class="button button-primary btn-xs" type="button">Sign in</button>
+          <button id="auth-mode-register" class="button button-secondary btn-xs" type="button">Register</button>
+        </div>
+        <form id="auth-form" class="modal-form">
+          <label id="auth-name-wrap" hidden>Full name
+            <input id="auth-name" type="text" autocomplete="name" placeholder="Parent Name">
+          </label>
+          <label>Email
+            <input id="auth-email" type="email" autocomplete="email" required placeholder="parent@example.com">
+          </label>
+          <label>Password
+            <input id="auth-password" type="password" autocomplete="current-password" required minlength="8" placeholder="At least 8 characters">
+          </label>
+          <label id="auth-children-wrap" hidden>Initial child IDs (comma-separated, optional)
+            <input id="auth-children" type="text" placeholder="live_1, child_maya">
+          </label>
+          <p id="auth-error" class="inline-error" role="alert" hidden></p>
+          <button id="auth-submit-btn" class="button button-primary" type="submit">Sign in</button>
+        </form>
+      </div>
+    </div>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   </body>
 </html>

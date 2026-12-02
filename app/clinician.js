@@ -1,3 +1,5 @@
+import { applyChartTheme } from "./theme.js";
+
 const API_BASE = window.location.origin === "http://localhost:8000" ? "http://localhost:8001" : "";
 
 const clinician = {
@@ -277,4 +279,6 @@ window.addEventListener("clinician-resize", () => {
 });
 
 initializeChart();
+applyChartTheme(clinician.chart);
+window.addEventListener("schm-theme-change", () => applyChartTheme(clinician.chart));
 void initializeClinician();

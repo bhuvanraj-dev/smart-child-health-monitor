@@ -1,3 +1,5 @@
+import { applyChartTheme } from "./theme.js";
+
 const API_BASE_URL = window.location.origin === "http://localhost:8000"
   ? "http://localhost:8001"
   : "";
@@ -462,4 +464,6 @@ document.querySelector("#parent-push-toggle").addEventListener("change", () => {
 });
 
 createChart();
+applyChartTheme(state.chart);
+window.addEventListener("schm-theme-change", () => applyChartTheme(state.chart));
 void loadChildren();

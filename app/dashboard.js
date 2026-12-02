@@ -1,3 +1,5 @@
+import { applyChartTheme, getChartPalette } from "./theme.js";
+
 const API_BASE_URL = window.location.origin === "http://localhost:8000"
   ? "http://localhost:8001"
   : "";
@@ -1220,6 +1222,8 @@ function renderEvaluationCharts(rows) {
   };
   createBar("false-alarms-chart", "False alarms per child per day", "false_alarms_per_child_per_day", ["#0E6B7A", "#23794A"]);
   createBar("sensitivity-chart", "Sensitivity", "sensitivity", ["#0E6B7A", "#23794A"], true);
+  applyChartTheme(state.charts["false-alarms-chart"]);
+  applyChartTheme(state.charts["sensitivity-chart"]);
 }
 
 function tabs() {
@@ -1364,5 +1368,12 @@ renderLiveStatus();
 replayController = replay();
 tabs();
 bindControls();
+window.addEventListener("schm-theme-change", () => {
+  applyChartTheme(state.chart);
+  applyChartTheme(state.liveChart);
+  for (const item of Object.values(state.charts)) applyChartTheme(item);
+});
+applyChartTheme(state.chart);
+applyChartTheme(state.liveChart);
 void loadChildren();
 void loadLiveChildren();
