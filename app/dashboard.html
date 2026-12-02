@@ -16,6 +16,7 @@
     <script type="module" src="parent.js"></script>
     <script type="module" src="clinician.js"></script>
     <script type="module" src="monitoring.js"></script>
+    <script type="module" src="simulation_ai.js"></script>
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#0E6B7A">
     <link rel="icon" href="icons/icon-192.png">
@@ -73,7 +74,10 @@
         <div id="overview-cards-wrap" hidden>
           <div class="overview-header">
             <p class="eyebrow">REAL-TIME PLATFORM OVERVIEW</p>
-            <button id="overview-refresh-btn" class="button button-secondary btn-xs" type="button">Refresh overview</button>
+            <div class="sim-pill-row">
+              <span id="sim-global-badge" class="data-source-badge">Simulated engine: Checking…</span>
+              <button id="overview-refresh-btn" class="button button-secondary btn-xs" type="button">Refresh overview</button>
+            </div>
           </div>
           <div class="overview-grid">
             <article class="overview-card"><span>Total children</span><strong id="ov-total-children">0</strong><small>Authorized profiles</small></article>
@@ -92,6 +96,8 @@
         <button id="tab-live" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-live" tabindex="-1">Compare</button>
         <button id="tab-evaluation" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-evaluation" tabindex="-1">Results</button>
         <button id="tab-realtime" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-realtime" tabindex="-1">Live monitoring</button>
+        <button id="tab-predictions" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-predictions" tabindex="-1">Predictions</button>
+        <button id="tab-assistant" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-assistant" tabindex="-1">AI Assistant</button>
         <button id="tab-profiles" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-profiles" tabindex="-1">Child profiles</button>
         <button id="tab-analytics" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-analytics" tabindex="-1">Analytics &amp; Reports</button>
         <button id="tab-operations" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-operations" tabindex="-1">Alerts &amp; Devices</button>
@@ -511,6 +517,33 @@
           Please sign in with your parent account to view real-time child health streams.
         </div>
 
+        <section class="card controls-card" aria-label="Unified simulation playback">
+          <div class="card-heading">
+            <div>
+              <h2>Unified 10-child real-time simulation</h2>
+              <p id="sim-status-text" class="state-message">Simulation status loading…</p>
+            </div>
+            <span class="simulated-tag">SIMULATED STREAM</span>
+          </div>
+          <div class="button-row">
+            <button id="sim-start-btn" class="button button-primary btn-xs" type="button">Start / Resume</button>
+            <button id="sim-pause-btn" class="button button-secondary btn-xs" type="button">Pause</button>
+            <button id="sim-step-btn" class="button button-secondary btn-xs" type="button">Step +1</button>
+            <button id="sim-jump-fever-btn" class="button button-secondary btn-xs" type="button">Jump to Fever Window</button>
+            <button id="sim-reset-btn" class="button button-secondary btn-xs" type="button">Reset</button>
+            <label class="sim-speed-inline">Speed
+              <select id="sim-speed-select">
+                <option value="0.5">0.5x</option>
+                <option value="1">1x</option>
+                <option value="2" selected>2x</option>
+                <option value="5">5x</option>
+                <option value="10">10x</option>
+              </select>
+            </label>
+          </div>
+          <div id="sim-cohort-grid" class="sim-cohort-grid"></div>
+        </section>
+
         <section class="card controls-card">
           <div class="mon-form-grid">
             <label>Child profile
@@ -575,6 +608,138 @@
           <div class="chart-wrap">
             <canvas id="rt-live-chart" role="img" aria-label="Real-time child temperature trend"></canvas>
           </div>
+        </section>
+      </section>
+
+      <section id="panel-predictions" class="tab-panel" role="tabpanel" aria-labelledby="tab-predictions" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">EXPERIMENTAL FORECASTING</p>
+            <div class="title-row">
+              <h1>Fever episode prediction</h1>
+              <span class="simulated-tag">EXPERIMENTAL · NOT CLINICAL</span>
+            </div>
+          </div>
+          <p class="section-description">Chronologically validated multi-horizon risk estimation (6h, 12h, 24h) alongside threshold detection and historical episodes.</p>
+        </div>
+
+        <div class="stale-warning" role="note">
+          Experimental forecast trained chronologically on 10 synthetic children (Days 8–20 train, Days 21–30 test). Predictions are probabilistic risk estimates, not confirmed future fevers or clinical diagnoses.
+        </div>
+
+        <section class="card controls-card">
+          <div class="filter-row">
+            <label>Child
+              <select id="pred-child-select"><option value="">Select child…</option></select>
+            </label>
+            <label>Forecast horizon
+              <select id="pred-horizon-select">
+                <option value="6">6 hours</option>
+                <option value="12" selected>12 hours</option>
+                <option value="24">24 hours</option>
+              </select>
+            </label>
+            <button id="pred-refresh-btn" class="button button-primary" type="button">Update forecast</button>
+          </div>
+          <p id="pred-status-msg" class="state-message" role="status"></p>
+        </section>
+
+        <section class="mon-grid-3">
+          <article class="card">
+            <h2>Selected child risk</h2>
+            <div id="pred-risk-badge" class="parent-status-badge"></div>
+            <div class="parent-temperature"><strong id="pred-risk-percent">—</strong><span>%</span></div>
+            <dl class="reading-details">
+              <div><dt>Threshold state</dt><dd id="pred-threshold-state">—</dd></div>
+              <div><dt>Predicted temp range</dt><dd id="pred-range">—</dd></div>
+              <div><dt>Confidence</dt><dd id="pred-confidence">—</dd></div>
+              <div><dt>Last updated</dt><dd id="pred-last-updated">—</dd></div>
+            </dl>
+          </article>
+          <article class="card">
+            <h2>Contributing factors</h2>
+            <ul id="pred-factors-list" class="alert-list"></ul>
+            <p id="pred-hist-compare" class="state-message"></p>
+          </article>
+          <article class="card">
+            <h2>Chronological validation</h2>
+            <div id="pred-validation-summary" class="state-message">Sign in to inspect validation metrics.</div>
+          </article>
+        </section>
+
+        <section class="card chart-card">
+          <h2>Predicted temperature trajectory</h2>
+          <div class="chart-wrap">
+            <canvas id="pred-trajectory-chart" role="img" aria-label="Predicted temperature trajectory and uncertainty interval"></canvas>
+          </div>
+        </section>
+
+        <section class="card table-card">
+          <h2>Cohort prediction overview</h2>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Child</th>
+                  <th>Current temp</th>
+                  <th>Threshold state</th>
+                  <th>Risk (%)</th>
+                  <th>Category</th>
+                  <th>6h / 12h / 24h</th>
+                  <th>Historical episodes</th>
+                </tr>
+              </thead>
+              <tbody id="pred-cohort-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section id="panel-assistant" class="tab-panel" role="tabpanel" aria-labelledby="tab-assistant" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">MULTILINGUAL VOICE ASSISTANT</p>
+            <h1>AI health monitoring assistant</h1>
+          </div>
+          <p class="section-description">Ask about all 10 children, baseline comparisons, predictions, and alerts using live backend records.</p>
+        </div>
+
+        <section class="card controls-card">
+          <div class="filter-row">
+            <label>Language
+              <select id="ai-lang-select">
+                <option value="en">English (en-US)</option>
+                <option value="hi">हिन्दी / Hindi (hi-IN)</option>
+                <option value="kn">ಕನ್ನಡ / Kannada (kn-IN)</option>
+                <option value="ta">தமிழ் / Tamil (ta-IN)</option>
+                <option value="es">Español (es-ES)</option>
+                <option value="fr">Français (fr-FR)</option>
+              </select>
+            </label>
+            <button id="ai-mic-btn" class="button button-secondary" type="button">🎤 Start voice input</button>
+            <button id="ai-stop-speech-btn" class="button button-secondary" type="button">⏹ Stop speech</button>
+            <label class="checkbox-label">
+              <input id="ai-tts-toggle" type="checkbox" checked>
+              Speak responses automatically
+            </label>
+          </div>
+          <p id="ai-status" class="state-message" role="status">Ready. Ask a question by voice or text.</p>
+          <div class="ai-prompt-chips">
+            <button class="button button-secondary btn-xs ai-prompt-chip" type="button" data-prompt="Give me an overview of all 10 children.">Overview of 10 children</button>
+            <button class="button button-secondary btn-xs ai-prompt-chip" type="button" data-prompt="Which child has the highest fever risk?">Highest fever risk</button>
+            <button class="button button-secondary btn-xs ai-prompt-chip" type="button" data-prompt="What is the current temperature of child 3?">Child 3 temperature</button>
+            <button class="button button-secondary btn-xs ai-prompt-chip" type="button" data-prompt="Which alerts are still unacknowledged?">Unacknowledged alerts</button>
+            <button class="button button-secondary btn-xs ai-prompt-chip" type="button" data-prompt="Summarize today's monitoring activity.">Today's summary</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Conversation</h2>
+          <div id="ai-chat-log" class="ai-chat-log" aria-live="polite"></div>
+          <form id="ai-chat-form" class="ai-chat-form">
+            <input id="ai-query-input" type="text" maxlength="500" placeholder="Ask about children, alerts, baselines, or predictions…" required>
+            <button class="button button-primary" type="submit">Ask assistant</button>
+          </form>
         </section>
       </section>
 
@@ -819,6 +984,26 @@
             </table>
           </div>
         </section>
+
+        <section class="card table-card">
+          <h2>Push notification delivery history</h2>
+          <p class="table-note">Automatic FCM delivery attempts generated when simulated or live readings cross alert thresholds.</p>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Child</th>
+                  <th>Alert ID</th>
+                  <th>Platform</th>
+                  <th>Status</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody id="ops-notif-body"></tbody>
+            </table>
+          </div>
+        </section>
       </section>
 
       <section id="panel-about" class="tab-panel" role="tabpanel" aria-labelledby="tab-about" hidden>
@@ -862,7 +1047,9 @@
         <div class="modal-tabs">
           <button id="auth-mode-login" class="button button-primary btn-xs" type="button">Sign in</button>
           <button id="auth-mode-register" class="button button-secondary btn-xs" type="button">Register</button>
+          <button id="auth-mode-demo" class="button button-secondary btn-xs" type="button" hidden>Demo mode (Dev)</button>
         </div>
+        <p id="auth-demo-note" class="state-message" hidden>Development-only demo sign-in: enter any valid email and non-empty password to link all 10 simulated children.</p>
         <form id="auth-form" class="modal-form">
           <label id="auth-name-wrap" hidden>Full name
             <input id="auth-name" type="text" autocomplete="name" placeholder="Parent Name">
@@ -881,6 +1068,7 @@
         </form>
       </div>
     </div>
+    <button id="assistant-fab" class="button button-primary assistant-fab" type="button" aria-label="Open AI Voice Assistant">🎤 AI Assistant</button>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   </body>
 </html>

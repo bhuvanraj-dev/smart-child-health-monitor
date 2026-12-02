@@ -1,6 +1,5 @@
 package com.smartchildmonitor.parent.widget
 
-import androidx.glance.appwidget.updateAll
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
@@ -38,7 +37,7 @@ class ChildWidgetBridgeModule(
     fun reloadWidgets(promise: Promise) {
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                ChildHealthGlanceWidget().updateAll(reactContext)
+                WidgetSyncWorker.updateAllWidgets(reactContext)
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("WIDGET_RELOAD_ERROR", e)

@@ -10,6 +10,7 @@ const monState = {
   accessToken: "",
   refreshToken: "",
   user: null,
+  demoAuthEnabled: false,
   authMode: "login",
   children: [],
   selectedChildId: "",
@@ -19,6 +20,7 @@ const monState = {
   alerts: [],
   devices: [],
   dataQuality: null,
+  notifications: [],
   ws: null,
   wsReconnectAttempts: 0,
   wsReconnectTimer: 0,
@@ -163,21 +165,28 @@ function updateAuthUI() {
 function openAuthModal(mode = "login") {
   monState.authMode = mode;
   const isRegister = mode === "register";
+  const isDemo = mode === "demo";
   document.querySelector("#auth-modal-title").textContent = isRegister
     ? "Create parent account"
-    : "Parent account sign in";
+    : isDemo
+      ? "Development Demo Sign In"
+      : "Parent account sign in";
   document.querySelector("#auth-name-wrap").hidden = !isRegister;
   document.querySelector("#auth-children-wrap").hidden = !isRegister;
   document.querySelector("#auth-name").required = isRegister;
+  document.querySelector("#auth-password").minLength = isDemo ? 1 : 8;
+  document.querySelector("#auth-demo-note").hidden = !isDemo;
   document.querySelector("#auth-submit-btn").textContent = isRegister
     ? "Register & sign in"
-    : "Sign in";
-  document.querySelector("#auth-mode-login").className = isRegister
-    ? "button button-secondary btn-xs"
-    : "button button-primary btn-xs";
-  document.querySelector("#auth-mode-register").className = isRegister
-    ? "button button-primary btn-xs"
-    : "button button-secondary btn-xs";
+    : isDemo
+      ? "Enter Demo Mode"
+      : "Sign in";
+  document.querySelector("#auth-mode-login").className =
+    mode === "login" ? "button button-primary btn-xs" : "button button-secondary btn-xs";
+  document.querySelector("#auth-mode-register").className =
+    isRegister ? "button button-primary btn-xs" : "button button-secondary btn-xs";
+  document.querySelector("#auth-mode-demo").className =
+    isDemo ? "button button-primary btn-xs" : "button button-secondary btn-xs";
   document.querySelector("#auth-error").hidden = true;
   document.querySelector("#auth-modal").hidden = false;
 }
@@ -236,8 +245,10 @@ function connectWebSocket() {
       envelope.type === "status.changed" ||
       envelope.type === "alert.created" ||
       envelope.type === "alert.updated" ||
-      envelope.type === "device.updated"
+      envelope.type === "device.updated" ||
+      envelope.type === "simulation.tick"
     ) {
+      window.dispatchEvent(new CustomEvent("schm-ws-event", { detail: envelope }));
       void refreshPlatformData();
       if (envelope.type === "alert.created" && envelope.payload?.level) {
         showMonToast(
@@ -718,6 +729,27 @@ function renderOperationsPanel() {
       dqBody.append(tr);
     }
   }
+
+  const notifBody = document.querySelector("#ops-notif-body");
+  if (notifBody) {
+    notifBody.replaceChildren();
+    for (const item of monState.notifications || []) {
+      const tr = document.createElement("tr");
+      for (const val of [
+        formatDateTime(item.created_at),
+        item.child_id || "—",
+        item.alert_id != null ? `#${item.alert_id}` : "—",
+        item.platform || "—",
+        item.status,
+        item.provider_message_id || item.detail || "—",
+      ]) {
+        const td = document.createElement("td");
+        td.textContent = val;
+        tr.append(td);
+      }
+      notifBody.append(tr);
+    }
+  }
 }
 
 async function loadSelectedChildDetail() {
@@ -761,23 +793,30 @@ async function refreshPlatformData() {
   try {
     const statusFilter = document.querySelector("#ops-alert-status")?.value || "";
     const alertQuery = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : "";
-    const [overview, children, alerts, devices, dq] = await Promise.all([
+    const [overview, children, alerts, devices, dq, notifications] = await Promise.all([
       authFetch("/api/overview"),
       authFetch("/api/children"),
       authFetch(`/api/alerts${alertQuery}`),
       authFetch("/api/devices"),
       authFetch("/api/data-quality"),
+      authFetch("/api/notifications/history"),
     ]);
     monState.overview = overview;
     monState.children = children;
     monState.alerts = alerts;
     monState.devices = devices;
     monState.dataQuality = dq;
+    monState.notifications = notifications;
 
     syncChildSelectors();
     renderOverview();
     renderOperationsPanel();
     await loadSelectedChildDetail();
+    window.dispatchEvent(
+      new CustomEvent("schm-platform-refresh", {
+        detail: { children, overview, selectedChildId: monState.selectedChildId },
+      })
+    );
     if (!document.querySelector("#panel-analytics").hidden) {
       await loadAnalyticsData();
     }
@@ -794,6 +833,7 @@ function bindEvents() {
   document.querySelector("#auth-close-btn").addEventListener("click", closeAuthModal);
   document.querySelector("#auth-mode-login").addEventListener("click", () => openAuthModal("login"));
   document.querySelector("#auth-mode-register").addEventListener("click", () => openAuthModal("register"));
+  document.querySelector("#auth-mode-demo").addEventListener("click", () => openAuthModal("demo"));
   document.querySelector("#auth-logout-btn").addEventListener("click", async () => {
     try {
       await authFetch("/auth/logout", { method: "POST" });
@@ -822,6 +862,11 @@ function bindEvents() {
           method: "POST",
           body: JSON.stringify({ email, full_name: fullName, password, child_ids: childIds }),
         }, false);
+      } else if (monState.authMode === "demo") {
+        data = await authFetch("/auth/demo-login", {
+          method: "POST",
+          body: JSON.stringify({ email, password }),
+        }, false);
       } else {
         data = await authFetch("/auth/login", {
           method: "POST",
@@ -832,6 +877,7 @@ function bindEvents() {
       closeAuthModal();
       updateAuthUI();
       connectWebSocket();
+      window.dispatchEvent(new CustomEvent("schm-auth-change", { detail: { signedIn: true } }));
       await refreshPlatformData();
       showMonToast(`Signed in as ${data.user.full_name}.`);
     } catch (error) {
@@ -1013,6 +1059,13 @@ function bindEvents() {
 
 async function bootstrap() {
   bindEvents();
+  try {
+    const health = await fetch(`${API_BASE_URL}/health`).then((r) => r.json());
+    monState.demoAuthEnabled = Boolean(health.demo_auth_enabled);
+    document.querySelector("#auth-mode-demo").hidden = !monState.demoAuthEnabled;
+  } catch {
+    // Ignore health probe errors on offline boot.
+  }
   const saved = readStoredTokens();
   if (saved?.accessToken) {
     monState.accessToken = saved.accessToken;
@@ -1024,6 +1077,7 @@ async function bootstrap() {
       monState.user = me.user;
       updateAuthUI();
       connectWebSocket();
+      window.dispatchEvent(new CustomEvent("schm-auth-change", { detail: { signedIn: true } }));
       await refreshPlatformData();
     } catch {
       signOutLocal();

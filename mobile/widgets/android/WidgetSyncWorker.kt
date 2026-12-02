@@ -35,16 +35,23 @@ class WidgetSyncWorker(
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 WidgetStorage.savePayload(applicationContext, body, baseUrl, token)
             }
-            ChildHealthGlanceWidget().updateAll(applicationContext)
+            updateAllWidgets(applicationContext)
             Result.success()
         } catch (_: Exception) {
-            ChildHealthGlanceWidget().updateAll(applicationContext)
+            updateAllWidgets(applicationContext)
             Result.retry()
         }
     }
 
     companion object {
         private const val PERIODIC_WORK_NAME = "schm_widget_periodic_sync"
+
+        suspend fun updateAllWidgets(context: Context) {
+            ChildHealthGlanceWidget().updateAll(context)
+            MainMonitorGlanceWidget().updateAll(context)
+            PredictionGlanceWidget().updateAll(context)
+            AssistantShortcutGlanceWidget().updateAll(context)
+        }
 
         fun schedulePeriodic(context: Context) {
             val constraints = Constraints.Builder()

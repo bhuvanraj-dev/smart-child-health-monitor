@@ -1,9 +1,20 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api } from "../services/api";
 import { registerDevicePushToken } from "../services/notifications";
 import { MobileRealtimeClient, WsConnectionState } from "../services/ws";
 import { syncWidgetData } from "../services/widgetBridge";
-import { AlertRecord, ChildSummary, UserProfile } from "../types/health";
+import {
+  AlertRecord,
+  AssistantLang,
+  ChildSummary,
+  CohortPredictionsResponse,
+  NotificationLogRecord,
+  SimulationStatus,
+  UserProfile,
+} from "../types/health";
+
+const LANG_STORAGE_KEY = "schm_mobile_language";
 
 interface AuthContextValue {
   loading: boolean;
@@ -11,11 +22,17 @@ interface AuthContextValue {
   childrenList: ChildSummary[];
   selectedChildId: string | null;
   alerts: AlertRecord[];
+  notificationHistory: NotificationLogRecord[];
+  simulationStatus: SimulationStatus | null;
+  predictions: CohortPredictionsResponse | null;
+  language: AssistantLang;
   wsState: WsConnectionState;
   pushToken: string | null;
   pushMessage: string | null;
   setSelectedChildId: (childId: string | null) => void;
+  setLanguage: (lang: AssistantLang) => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
+  demoLogin: (email: string, password: string) => Promise<void>;
   register: (email: string, fullName: string, password: string, childIds: string[]) => Promise<void>;
   logout: () => Promise<void>;
   refreshData: () => Promise<void>;
@@ -32,30 +49,56 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [childrenList, setChildrenList] = useState<ChildSummary[]>([]);
   const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const [alerts, setAlerts] = useState<AlertRecord[]>([]);
+  const [notificationHistory, setNotificationHistory] = useState<NotificationLogRecord[]>([]);
+  const [simulationStatus, setSimulationStatus] = useState<SimulationStatus | null>(null);
+  const [predictions, setPredictions] = useState<CohortPredictionsResponse | null>(null);
+  const [language, setLanguageState] = useState<AssistantLang>("en");
   const [wsState, setWsState] = useState<WsConnectionState>("offline");
   const [pushToken, setPushToken] = useState<string | null>(null);
   const [pushMessage, setPushMessage] = useState<string | null>(null);
 
   const wsRef = useRef<MobileRealtimeClient | null>(null);
 
+  useEffect(() => {
+    AsyncStorage.getItem(LANG_STORAGE_KEY)
+      .then((saved) => {
+        if (saved && ["en", "hi", "kn", "ta", "es", "fr"].includes(saved)) {
+          setLanguageState(saved as AssistantLang);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const setLanguage = async (lang: AssistantLang) => {
+    setLanguageState(lang);
+    try {
+      await AsyncStorage.setItem(LANG_STORAGE_KEY, lang);
+    } catch {
+      // Ignore storage error.
+    }
+  };
+
   const refreshData = useCallback(async () => {
     if (!api.getAccessToken()) return;
-    const [fetchedChildren, fetchedAlerts, widgetSummary] = await Promise.all([
-      api.getChildren(),
-      api.getAlerts(),
-      api.getWidgetSummary(),
-    ]);
+    const [fetchedChildren, fetchedAlerts, fetchedNotifs, simStat, cohortPred, widgetSummary] =
+      await Promise.all([
+        api.getChildren(),
+        api.getAlerts(),
+        api.getNotificationHistory(),
+        api.getSimulationStatus(),
+        api.getPredictions(12),
+        api.getWidgetSummary(),
+      ]);
     setChildrenList(fetchedChildren);
     setAlerts(fetchedAlerts);
+    setNotificationHistory(fetchedNotifs);
+    setSimulationStatus(simStat);
+    setPredictions(cohortPred);
     setSelectedChildId((prev) => {
       if (prev && fetchedChildren.some((c) => c.child_id === prev)) return prev;
       return fetchedChildren[0]?.child_id ?? null;
     });
-    await syncWidgetData(
-      widgetSummary.children,
-      api.getBaseUrl(),
-      api.getAccessToken()
-    );
+    await syncWidgetData(widgetSummary, api.getBaseUrl(), api.getAccessToken());
   }, []);
 
   const connectRealtime = useCallback(() => {
@@ -71,7 +114,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           envelope.type === "status.changed" ||
           envelope.type === "alert.created" ||
           envelope.type === "alert.updated" ||
-          envelope.type === "device.updated"
+          envelope.type === "device.updated" ||
+          envelope.type === "simulation.tick"
         ) {
           void refreshData();
         }
@@ -98,6 +142,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
       setChildrenList([]);
       setAlerts([]);
+      setNotificationHistory([]);
       setSelectedChildId(null);
     });
 
@@ -124,6 +169,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (email: string, password: string) => {
     const res = await api.login(email, password);
+    setUser(res.user);
+    await refreshData();
+    connectRealtime();
+    void registerPush();
+  };
+
+  const demoLogin = async (email: string, password: string) => {
+    const res = await api.demoLogin(email, password);
     setUser(res.user);
     await refreshData();
     connectRealtime();
@@ -161,6 +214,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     setChildrenList([]);
     setAlerts([]);
+    setNotificationHistory([]);
     setSelectedChildId(null);
     setPushToken(null);
   };
@@ -183,11 +237,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         childrenList,
         selectedChildId,
         alerts,
+        notificationHistory,
+        simulationStatus,
+        predictions,
+        language,
         wsState,
         pushToken,
         pushMessage,
         setSelectedChildId,
+        setLanguage,
         login,
+        demoLogin,
         register,
         logout,
         refreshData,

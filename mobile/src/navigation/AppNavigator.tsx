@@ -12,19 +12,23 @@ import { useAuth } from "../context/AuthContext";
 import { attachNotificationListeners } from "../services/notifications";
 import { useTheme } from "../theme/ThemeProvider";
 import { AlertsScreen } from "../screens/AlertsScreen";
+import { AssistantScreen } from "../screens/AssistantScreen";
 import { ChildProfileScreen } from "../screens/ChildProfileScreen";
 import { ForgotPasswordScreen } from "../screens/ForgotPasswordScreen";
 import { HistoryScreen } from "../screens/HistoryScreen";
 import { HomeScreen } from "../screens/HomeScreen";
 import { LoginScreen } from "../screens/LoginScreen";
+import { PredictionsScreen } from "../screens/PredictionsScreen";
 import { RegisterScreen } from "../screens/RegisterScreen";
 import { ReportsScreen } from "../screens/ReportsScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
 
 export type MainTabParamList = {
   Home: undefined;
-  History: undefined;
+  Predictions: undefined;
+  Assistant: undefined;
   Alerts: undefined;
+  History: undefined;
   Profile: undefined;
   Reports: undefined;
   Settings: undefined;
@@ -36,6 +40,7 @@ export const AppNavigator: React.FC = () => {
   const { palette, isDark } = useTheme();
   const { loading, user, setSelectedChildId, refreshData } = useAuth();
   const [authScreen, setAuthScreen] = useState<"login" | "register" | "forgot">("login");
+  const [autoSpeakAssistant, setAutoSpeakAssistant] = useState(false);
   const navRef = useNavigationContainerRef<MainTabParamList>();
 
   useEffect(() => {
@@ -60,14 +65,22 @@ export const AppNavigator: React.FC = () => {
     const handleUrl = (url: string | null) => {
       if (!url) return;
       const parsed = Linking.parse(url);
-      if (parsed.path?.startsWith("child/")) {
-        const childId = parsed.path.slice("child/".length);
+      const path = parsed.path || "";
+      if (path.startsWith("child/")) {
+        const childId = path.slice("child/".length);
         if (childId) {
           setSelectedChildId(childId);
-          if (navRef.isReady()) {
-            navRef.navigate("Profile");
-          }
+          if (navRef.isReady()) navRef.navigate("Profile");
         }
+      } else if (path === "assistant") {
+        if (parsed.queryParams?.autospeak === "1") {
+          setAutoSpeakAssistant(true);
+        }
+        if (navRef.isReady()) navRef.navigate("Assistant");
+      } else if (path === "predictions") {
+        if (navRef.isReady()) navRef.navigate("Predictions");
+      } else if (path === "alerts") {
+        if (navRef.isReady()) navRef.navigate("Alerts");
       }
     };
     void Linking.getInitialURL().then(handleUrl);
@@ -132,23 +145,53 @@ export const AppNavigator: React.FC = () => {
             <HomeScreen
               onOpenAlerts={() => navigation.navigate("Alerts")}
               onOpenProfile={() => navigation.navigate("Profile")}
+              onOpenPredictions={() => navigation.navigate("Predictions")}
+              onOpenAssistant={() => navigation.navigate("Assistant")}
             />
           )}
         </Tab.Screen>
         <Tab.Screen
-          name="History"
-          component={HistoryScreen}
+          name="Predictions"
+          component={PredictionsScreen}
           options={{
-            title: "History",
-            tabBarIcon: ({ color }) => <Text style={{ color, fontWeight: "700" }}>∿</Text>,
+            title: "Forecast",
+            tabBarIcon: ({ color }) => <Text style={{ color, fontWeight: "700" }}>↗</Text>,
           }}
         />
+        <Tab.Screen
+          name="Assistant"
+          options={{
+            title: "Assistant",
+            tabBarIcon: ({ color }) => <Text style={{ color, fontWeight: "700" }}>🎤</Text>,
+          }}
+        >
+          {({ navigation }) => (
+            <AssistantScreen
+              autoSpeakSummary={autoSpeakAssistant}
+              onConsumeAutoSpeak={() => setAutoSpeakAssistant(false)}
+              onNavigateTarget={(screen, childId) => {
+                if (childId) setSelectedChildId(childId);
+                if (screen === "Alerts" || screen === "Predictions" || screen === "Profile" || screen === "Home") {
+                  navigation.navigate(screen as keyof MainTabParamList);
+                }
+              }}
+            />
+          )}
+        </Tab.Screen>
         <Tab.Screen
           name="Alerts"
           component={AlertsScreen}
           options={{
             title: "Alerts",
             tabBarIcon: ({ color }) => <Text style={{ color, fontWeight: "700" }}>!</Text>,
+          }}
+        />
+        <Tab.Screen
+          name="History"
+          component={HistoryScreen}
+          options={{
+            title: "History",
+            tabBarIcon: ({ color }) => <Text style={{ color, fontWeight: "700" }}>∿</Text>,
           }}
         />
         <Tab.Screen

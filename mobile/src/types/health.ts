@@ -1,6 +1,7 @@
 export type HealthStatus = "Normal" | "Watch" | "Fever" | "Learning" | "No data";
 export type DeviceStatus = "Connected" | "Disconnected" | "No data received" | "Stale data";
 export type AlertStatus = "active" | "acknowledged" | "resolved";
+export type AssistantLang = "en" | "hi" | "kn" | "ta" | "es" | "fr";
 
 export interface UserProfile {
   id: number;
@@ -16,6 +17,7 @@ export interface AuthResponse {
   token_type: string;
   user: UserProfile;
   child_ids: string[];
+  demo_mode?: boolean;
 }
 
 export interface ReadingEvaluation {
@@ -60,6 +62,18 @@ export interface AlertRecord {
   data_source?: string;
   acknowledged_at?: string | null;
   resolved_at?: string | null;
+}
+
+export interface NotificationLogRecord {
+  id: number;
+  alert_id: number | null;
+  user_id: number | null;
+  child_id: string;
+  platform: string | null;
+  status: string;
+  provider_message_id?: string | null;
+  detail?: string | null;
+  created_at: string;
 }
 
 export interface ChildSummary {
@@ -121,6 +135,113 @@ export interface AnalyticsResponse {
   data_sources: string[];
 }
 
+export interface SimulationStatus {
+  simulated: boolean;
+  data_source: string;
+  running: boolean;
+  paused: boolean;
+  speed: number;
+  tick_interval_seconds: number;
+  cursor: number;
+  total_replay_slots: number;
+  current_sim_slot: string | null;
+  ticks_processed: number;
+  alerts_generated: number;
+  last_tick_at: string | null;
+  mode: string;
+  cohort_size: number;
+}
+
+export interface PredictionHorizon {
+  horizon_hours: number;
+  supported: boolean;
+  estimated_risk: number;
+  risk_percent: number;
+  risk_category: string;
+  predicted_temp_c: number;
+  predicted_range_c: [number, number];
+  uncertainty_c: number;
+  confidence: string;
+}
+
+export interface ChildPrediction {
+  child_id: string;
+  display_name: string;
+  status: string;
+  reason?: string;
+  experimental?: boolean;
+  current_temperature_c: number | null;
+  expected_baseline_c?: number;
+  current_trend: string;
+  threshold_state: string;
+  estimated_risk: number | null;
+  risk_percent?: number;
+  risk_category: string;
+  horizon_hours: number;
+  predicted_range_c?: [number, number];
+  uncertainty_c?: number;
+  confidence: string;
+  horizons: Record<string, PredictionHorizon>;
+  trajectory: Array<{
+    hours_ahead: number;
+    timestamp: string;
+    expected_baseline_c: number;
+    predicted_temp_c: number;
+    lower_c: number;
+    upper_c: number;
+  }>;
+  contributing_factors: Array<{
+    feature: string;
+    label: string;
+    value: number;
+    impact: number;
+    direction: string;
+  }>;
+  historical_episodes: {
+    count: number;
+    avg_duration_hours: number;
+    max_peak_temp_c: number | null;
+  };
+  last_updated: string | null;
+  limitations: string;
+}
+
+export interface CohortPredictionsResponse {
+  experimental: boolean;
+  horizon_hours: number;
+  highest_risk_child: ChildPrediction | null;
+  children: ChildPrediction[];
+  validation: {
+    available: boolean;
+    scheme: string;
+    horizons: Record<string, {
+      train_samples: number;
+      eval_samples: number;
+      auroc: number | null;
+      brier_score: number;
+      trajectory_rmse_c: number;
+    }>;
+    limitations: string;
+  };
+}
+
+export interface AssistantResponse {
+  answer: string;
+  speech_text: string;
+  language: AssistantLang;
+  bcp47: string;
+  intent: string;
+  child_id: string | null;
+  suggested_navigation: {
+    tab?: string;
+    mobile_screen?: string;
+    child_id?: string | null;
+  };
+  data_snapshot: Record<string, unknown>;
+  simulated_data: boolean;
+  timestamp: string;
+}
+
 export interface WidgetChildSnapshot {
   child_id: string;
   display_name: string;
@@ -135,4 +256,20 @@ export interface WidgetChildSnapshot {
   last_updated: string | null;
   data_source: string;
   active_alerts_count: number;
+  fever_risk?: number | null;
+  risk_percent?: number | null;
+  risk_category?: string;
+  forecast_horizon_hours?: number;
+  prediction_summary?: string;
+}
+
+export interface WidgetSummaryPayload {
+  generated_at: string;
+  simulation_active?: boolean;
+  overall_status?: string;
+  total_children?: number;
+  total_active_alerts?: number;
+  highest_temp_child?: WidgetChildSnapshot | null;
+  highest_risk_child?: WidgetChildSnapshot | null;
+  children: WidgetChildSnapshot[];
 }

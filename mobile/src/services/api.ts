@@ -3,11 +3,17 @@ import Constants from "expo-constants";
 import {
   AlertRecord,
   AnalyticsResponse,
+  AssistantLang,
+  AssistantResponse,
   AuthResponse,
   ChildDetail,
+  ChildPrediction,
   ChildSummary,
+  CohortPredictionsResponse,
   DeviceRecord,
-  WidgetChildSnapshot,
+  NotificationLogRecord,
+  SimulationStatus,
+  WidgetSummaryPayload,
 } from "../types/health";
 
 const ACCESS_KEY = "schm_access_token";
@@ -138,6 +144,10 @@ class ApiClient {
     }
   }
 
+  getHealth(): Promise<{ status: string; demo_auth_enabled?: boolean; simulation_running?: boolean }> {
+    return this.request("/health", {}, false);
+  }
+
   async register(payload: {
     email: string;
     full_name: string;
@@ -156,6 +166,16 @@ class ApiClient {
   async login(email: string, password: string): Promise<AuthResponse> {
     const data = await this.request<AuthResponse>(
       "/auth/login",
+      { method: "POST", body: JSON.stringify({ email, password }) },
+      false
+    );
+    await this.saveTokens(data.access_token, data.refresh_token);
+    return data;
+  }
+
+  async demoLogin(email: string, password: string): Promise<AuthResponse> {
+    const data = await this.request<AuthResponse>(
+      "/auth/demo-login",
       { method: "POST", body: JSON.stringify({ email, password }) },
       false
     );
@@ -250,6 +270,10 @@ class ApiClient {
     });
   }
 
+  getNotificationHistory(): Promise<NotificationLogRecord[]> {
+    return this.request<NotificationLogRecord[]>("/api/notifications/history");
+  }
+
   getDevices(childId?: string): Promise<DeviceRecord[]> {
     const qs = childId ? `?child_id=${encodeURIComponent(childId)}` : "";
     return this.request<DeviceRecord[]>(`/api/devices${qs}`);
@@ -274,7 +298,47 @@ class ApiClient {
     });
   }
 
-  getWidgetSummary(): Promise<{ generated_at: string; children: WidgetChildSnapshot[] }> {
+  getSimulationStatus(): Promise<SimulationStatus> {
+    return this.request("/api/simulation/status");
+  }
+
+  stepSimulation(steps = 1): Promise<{ status: SimulationStatus }> {
+    return this.request("/api/simulation/step", {
+      method: "POST",
+      body: JSON.stringify({ steps }),
+    });
+  }
+
+  pauseSimulation(): Promise<SimulationStatus> {
+    return this.request("/api/simulation/pause", { method: "POST" });
+  }
+
+  resumeSimulation(): Promise<SimulationStatus> {
+    return this.request("/api/simulation/resume", { method: "POST" });
+  }
+
+  getPredictions(horizonHours: 6 | 12 | 24 = 12): Promise<CohortPredictionsResponse> {
+    return this.request(`/api/predictions?horizon_hours=${horizonHours}`);
+  }
+
+  getChildPrediction(childId: string, horizonHours: 6 | 12 | 24 = 12): Promise<ChildPrediction> {
+    return this.request(
+      `/api/predictions/${encodeURIComponent(childId)}?horizon_hours=${horizonHours}`
+    );
+  }
+
+  queryAssistant(payload: {
+    query: string;
+    language: AssistantLang;
+    child_id?: string | null;
+  }): Promise<AssistantResponse> {
+    return this.request("/api/assistant/query", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  getWidgetSummary(): Promise<WidgetSummaryPayload> {
     return this.request("/api/widget/summary");
   }
 

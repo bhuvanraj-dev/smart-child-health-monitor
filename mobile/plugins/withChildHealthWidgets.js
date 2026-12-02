@@ -31,27 +31,46 @@ const withChildHealthWidgets = (config) => {
     if (!app) return cfg;
 
     app.receiver = app.receiver || [];
-    const receiverName = "com.smartchildmonitor.parent.widget.ChildHealthGlanceReceiver";
-    if (!app.receiver.some((r) => r.$["android:name"] === receiverName)) {
-      app.receiver.push({
-        $: {
-          "android:name": receiverName,
-          "android:exported": "true",
-        },
-        "intent-filter": [
-          {
-            action: [{ $: { "android:name": "android.appwidget.action.APPWIDGET_UPDATE" } }],
+    const widgetReceivers = [
+      {
+        name: "com.smartchildmonitor.parent.widget.ChildHealthGlanceReceiver",
+        resource: "@xml/child_health_widget_info",
+      },
+      {
+        name: "com.smartchildmonitor.parent.widget.MainMonitorGlanceReceiver",
+        resource: "@xml/main_monitor_widget_info",
+      },
+      {
+        name: "com.smartchildmonitor.parent.widget.PredictionGlanceReceiver",
+        resource: "@xml/prediction_widget_info",
+      },
+      {
+        name: "com.smartchildmonitor.parent.widget.AssistantShortcutGlanceReceiver",
+        resource: "@xml/assistant_widget_info",
+      },
+    ];
+    for (const entry of widgetReceivers) {
+      if (!app.receiver.some((r) => r.$["android:name"] === entry.name)) {
+        app.receiver.push({
+          $: {
+            "android:name": entry.name,
+            "android:exported": "true",
           },
-        ],
-        "meta-data": [
-          {
-            $: {
-              "android:name": "android.appwidget.provider",
-              "android:resource": "@xml/child_health_widget_info",
+          "intent-filter": [
+            {
+              action: [{ $: { "android:name": "android.appwidget.action.APPWIDGET_UPDATE" } }],
             },
-          },
-        ],
-      });
+          ],
+          "meta-data": [
+            {
+              $: {
+                "android:name": "android.appwidget.provider",
+                "android:resource": entry.resource,
+              },
+            },
+          ],
+        });
+      }
     }
 
     app.activity = app.activity || [];

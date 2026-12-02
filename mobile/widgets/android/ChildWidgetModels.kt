@@ -14,7 +14,21 @@ data class WidgetChildItem(
     val healthStatus: String,
     val trend: String,
     val deviceStatus: String,
-    val lastUpdated: String?
+    val lastUpdated: String?,
+    val riskPercent: Double?,
+    val riskCategory: String,
+    val forecastHorizonHours: Int,
+    val predictionSummary: String
+)
+
+data class WidgetCohortSnapshot(
+    val generatedAt: String?,
+    val overallStatus: String,
+    val totalChildren: Int,
+    val totalActiveAlerts: Int,
+    val highestTempChild: WidgetChildItem?,
+    val highestRiskChild: WidgetChildItem?,
+    val children: List<WidgetChildItem>
 )
 
 object WidgetStorage {
@@ -50,33 +64,53 @@ object WidgetStorage {
     fun getWidgetChildId(context: Context, appWidgetId: Int): String? =
         prefs(context).getString("$KEY_WIDGET_CHILD_PREFIX$appWidgetId", null)
 
-    fun loadChildren(context: Context): List<WidgetChildItem> {
-        val raw = prefs(context).getString(KEY_PAYLOAD, null) ?: return emptyList()
+    private fun parseChild(obj: JSONObject): WidgetChildItem {
+        val temp = if (obj.isNull("temperature_c")) null else obj.optDouble("temperature_c")
+        val riskPct = if (obj.isNull("risk_percent")) null else obj.optDouble("risk_percent")
+        return WidgetChildItem(
+            childId = obj.optString("child_id"),
+            displayName = obj.optString("display_name", obj.optString("child_id")),
+            temperatureC = temp,
+            isCurrent = obj.optBoolean("is_current", false),
+            isStale = obj.optBoolean("is_stale", true),
+            isOffline = obj.optBoolean("is_offline", false),
+            healthStatus = obj.optString("health_status", "No data"),
+            trend = obj.optString("trend", "steady"),
+            deviceStatus = obj.optString("device_status", "No data received"),
+            lastUpdated = if (obj.isNull("last_updated")) null else obj.optString("last_updated"),
+            riskPercent = riskPct,
+            riskCategory = obj.optString("risk_category", "Insufficient data"),
+            forecastHorizonHours = obj.optInt("forecast_horizon_hours", 12),
+            predictionSummary = obj.optString("prediction_summary", "Insufficient data")
+        )
+    }
+
+    fun loadChildren(context: Context): List<WidgetChildItem> = loadSnapshot(context).children
+
+    fun loadSnapshot(context: Context): WidgetCohortSnapshot {
+        val raw = prefs(context).getString(KEY_PAYLOAD, null)
+            ?: return WidgetCohortSnapshot(null, "No data", 0, 0, null, null, emptyList())
         return try {
             val root = JSONObject(raw)
             val arr = root.optJSONArray("children") ?: JSONArray()
-            buildList {
+            val items = buildList {
                 for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val temp = if (obj.isNull("temperature_c")) null else obj.optDouble("temperature_c")
-                    add(
-                        WidgetChildItem(
-                            childId = obj.optString("child_id"),
-                            displayName = obj.optString("display_name", obj.optString("child_id")),
-                            temperatureC = temp,
-                            isCurrent = obj.optBoolean("is_current", false),
-                            isStale = obj.optBoolean("is_stale", true),
-                            isOffline = obj.optBoolean("is_offline", false),
-                            healthStatus = obj.optString("health_status", "No data"),
-                            trend = obj.optString("trend", "steady"),
-                            deviceStatus = obj.optString("device_status", "No data received"),
-                            lastUpdated = if (obj.isNull("last_updated")) null else obj.optString("last_updated")
-                        )
-                    )
+                    add(parseChild(arr.getJSONObject(i)))
                 }
             }
+            val highTempObj = root.optJSONObject("highest_temp_child")
+            val highRiskObj = root.optJSONObject("highest_risk_child")
+            WidgetCohortSnapshot(
+                generatedAt = if (root.isNull("generated_at")) null else root.optString("generated_at"),
+                overallStatus = root.optString("overall_status", "No data"),
+                totalChildren = root.optInt("total_children", items.size),
+                totalActiveAlerts = root.optInt("total_active_alerts", 0),
+                highestTempChild = highTempObj?.let { parseChild(it) } ?: items.maxByOrNull { it.temperatureC ?: -1.0 },
+                highestRiskChild = highRiskObj?.let { parseChild(it) } ?: items.maxByOrNull { it.riskPercent ?: -1.0 },
+                children = items
+            )
         } catch (_: Exception) {
-            emptyList()
+            WidgetCohortSnapshot(null, "No data", 0, 0, null, null, emptyList())
         }
     }
 }

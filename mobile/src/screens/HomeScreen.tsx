@@ -17,13 +17,17 @@ import { ChildDetail } from "../types/health";
 export const HomeScreen: React.FC<{
   onOpenAlerts: () => void;
   onOpenProfile: () => void;
-}> = ({ onOpenAlerts, onOpenProfile }) => {
+  onOpenPredictions: () => void;
+  onOpenAssistant: () => void;
+}> = ({ onOpenAlerts, onOpenProfile, onOpenPredictions, onOpenAssistant }) => {
   const { palette } = useTheme();
   const {
     childrenList,
     selectedChildId,
     setSelectedChildId,
     refreshData,
+    simulationStatus,
+    predictions,
     wsState,
   } = useAuth();
 
@@ -69,6 +73,10 @@ export const HomeScreen: React.FC<{
     baseline: r.expected_temp,
   }));
 
+  const activePrediction = predictions?.children.find(
+    (p) => p.child_id === activeChild?.child_id
+  );
+
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: palette.background }}
@@ -82,6 +90,33 @@ export const HomeScreen: React.FC<{
             {wsState === "connected" ? "● Real-time" : `○ ${wsState}`}
           </Text>
         </View>
+      </View>
+
+      {simulationStatus && (
+        <View style={[styles.simBanner, { backgroundColor: palette.surfaceSubtle, borderColor: palette.border }]}>
+          <Text style={{ color: palette.primary, fontSize: 12, fontWeight: "700" }}>
+            SIMULATED REAL-TIME · {simulationStatus.running && !simulationStatus.paused ? "Running" : "Paused"} ({simulationStatus.speed}x) · {childrenList.length} children
+          </Text>
+        </View>
+      )}
+
+      <View style={styles.quickActionRow}>
+        <TouchableOpacity
+          onPress={onOpenAssistant}
+          style={[styles.quickBtn, { backgroundColor: palette.primary }]}
+        >
+          <Text style={{ color: palette.primaryText, fontWeight: "700", fontSize: 13 }}>
+            🎤 AI Voice Assistant
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={onOpenPredictions}
+          style={[styles.quickBtn, { borderWidth: 1, borderColor: palette.primary, backgroundColor: palette.surface }]}
+        >
+          <Text style={{ color: palette.primary, fontWeight: "700", fontSize: 13 }}>
+            📈 Fever Forecast
+          </Text>
+        </TouchableOpacity>
       </View>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.switcher}>
@@ -163,6 +198,14 @@ export const HomeScreen: React.FC<{
                 </Text>
               </View>
               <View style={styles.metaItem}>
+                <Text style={{ color: palette.muted, fontSize: 12 }}>Experimental 12h risk</Text>
+                <Text style={{ color: palette.primary, fontWeight: "700" }}>
+                  {activePrediction?.risk_percent != null
+                    ? `${activePrediction.risk_percent}% (${activePrediction.risk_category})`
+                    : "Insufficient data"}
+                </Text>
+              </View>
+              <View style={styles.metaItem}>
                 <Text style={{ color: palette.muted, fontSize: 12 }}>Device status</Text>
                 <StatusBadge status={activeChild.device_status} />
               </View>
@@ -219,6 +262,9 @@ const styles = StyleSheet.create({
   topRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   heading: { fontSize: 24, fontWeight: "700" },
   wsChip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  simBanner: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  quickActionRow: { flexDirection: "row", gap: 10 },
+  quickBtn: { flex: 1, borderRadius: 12, paddingVertical: 11, alignItems: "center" },
   switcher: { flexGrow: 0 },
   childChip: {
     flexDirection: "row",

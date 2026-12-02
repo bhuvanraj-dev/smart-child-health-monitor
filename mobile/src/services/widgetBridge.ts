@@ -1,5 +1,5 @@
 import { NativeModules, Platform } from "react-native";
-import { WidgetChildSnapshot } from "../types/health";
+import { WidgetSummaryPayload } from "../types/health";
 
 interface NativeWidgetBridge {
   saveWidgetPayload?: (
@@ -14,7 +14,7 @@ const nativeBridge: NativeWidgetBridge | undefined =
   NativeModules.ChildWidgetBridge;
 
 export async function syncWidgetData(
-  children: WidgetChildSnapshot[],
+  summary: WidgetSummaryPayload,
   apiBaseUrl: string,
   accessToken: string | null
 ): Promise<void> {
@@ -22,9 +22,8 @@ export async function syncWidgetData(
     return;
   }
   const payload = JSON.stringify({
-    generated_at: new Date().toISOString(),
+    ...summary,
     platform: Platform.OS,
-    children,
   });
   try {
     await nativeBridge.saveWidgetPayload(payload, apiBaseUrl, accessToken);

@@ -39,6 +39,7 @@ def test_all_dashboard_dom_references() -> None:
         PROJECT_ROOT / "app" / "clinician.js",
         PROJECT_ROOT / "app" / "theme.js",
         PROJECT_ROOT / "app" / "monitoring.js",
+        PROJECT_ROOT / "app" / "simulation_ai.js",
     ]
     missing_ids: set[str] = set()
     for path in js_files:

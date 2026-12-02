@@ -5,12 +5,24 @@ import { useTheme } from "../theme/ThemeProvider";
 
 export const AlertsScreen: React.FC = () => {
   const { palette } = useTheme();
-  const { alerts, selectedChildId, acknowledgeAlert, resolveAlert, refreshData } = useAuth();
+  const {
+    alerts,
+    notificationHistory,
+    selectedChildId,
+    acknowledgeAlert,
+    resolveAlert,
+    refreshData,
+  } = useAuth();
   const [filterChildOnly, setFilterChildOnly] = useState(false);
+  const [mode, setMode] = useState<"alerts" | "push">("alerts");
 
   const visibleAlerts = filterChildOnly && selectedChildId
     ? alerts.filter((a) => a.child_id === selectedChildId)
     : alerts;
+
+  const visibleLogs = filterChildOnly && selectedChildId
+    ? notificationHistory.filter((n) => n.child_id === selectedChildId)
+    : notificationHistory;
 
   return (
     <ScrollView
@@ -18,7 +30,7 @@ export const AlertsScreen: React.FC = () => {
       contentContainerStyle={styles.container}
     >
       <View style={styles.headerRow}>
-        <Text style={[styles.heading, { color: palette.heading }]}>Alerts &amp; Notifications</Text>
+        <Text style={[styles.heading, { color: palette.heading }]}>Alerts &amp; Push</Text>
         <TouchableOpacity
           onPress={() => setFilterChildOnly((prev) => !prev)}
           style={[
@@ -35,7 +47,66 @@ export const AlertsScreen: React.FC = () => {
         </TouchableOpacity>
       </View>
 
-      {visibleAlerts.length === 0 ? (
+      <View style={styles.modeRow}>
+        <TouchableOpacity
+          onPress={() => setMode("alerts")}
+          style={[
+            styles.modeBtn,
+            {
+              borderColor: palette.primary,
+              backgroundColor: mode === "alerts" ? palette.primary : palette.surface,
+            },
+          ]}
+        >
+          <Text style={{ color: mode === "alerts" ? palette.primaryText : palette.primary, fontWeight: "700" }}>
+            Alerts ({visibleAlerts.length})
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => setMode("push")}
+          style={[
+            styles.modeBtn,
+            {
+              borderColor: palette.primary,
+              backgroundColor: mode === "push" ? palette.primary : palette.surface,
+            },
+          ]}
+        >
+          <Text style={{ color: mode === "push" ? palette.primaryText : palette.primary, fontWeight: "700" }}>
+            Push History ({visibleLogs.length})
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {mode === "push" ? (
+        visibleLogs.length === 0 ? (
+          <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+            <Text style={{ color: palette.muted }}>No push notification deliveries logged yet.</Text>
+          </View>
+        ) : (
+          visibleLogs.map((log) => (
+            <View
+              key={log.id}
+              style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}
+            >
+              <View style={styles.cardHeader}>
+                <Text style={{ color: palette.heading, fontWeight: "700" }}>
+                  {log.child_id} • Alert #{log.alert_id ?? "—"}
+                </Text>
+                <Text style={{ color: log.status === "sent" ? palette.normal : palette.watch, fontWeight: "700", fontSize: 12 }}>
+                  {log.status}
+                </Text>
+              </View>
+              <Text style={{ color: palette.text, fontSize: 13 }}>
+                Platform: {log.platform || "—"} • {log.provider_message_id || log.detail || "—"}
+              </Text>
+              <Text style={{ color: palette.muted, fontSize: 12 }}>
+                {new Date(log.created_at).toLocaleString()}
+              </Text>
+            </View>
+          ))
+        )
+      ) : visibleAlerts.length === 0 ? (
         <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
           <Text style={{ color: palette.muted }}>No alerts recorded yet.</Text>
         </View>
@@ -106,7 +177,7 @@ export const AlertsScreen: React.FC = () => {
       )}
 
       <TouchableOpacity onPress={() => void refreshData()} style={{ alignItems: "center", padding: 8 }}>
-        <Text style={{ color: palette.primary, fontWeight: "700" }}>Refresh alerts</Text>
+        <Text style={{ color: palette.primary, fontWeight: "700" }}>Refresh alerts &amp; logs</Text>
       </TouchableOpacity>
     </ScrollView>
   );
@@ -117,6 +188,8 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   heading: { fontSize: 24, fontWeight: "700" },
   filterBtn: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
+  modeRow: { flexDirection: "row", gap: 10 },
+  modeBtn: { flex: 1, borderWidth: 1, borderRadius: 999, paddingVertical: 9, alignItems: "center" },
   card: { borderWidth: 1, borderRadius: 16, padding: 16, gap: 8 },
   cardHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   levelPill: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },

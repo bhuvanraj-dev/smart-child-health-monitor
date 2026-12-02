@@ -4,6 +4,7 @@ __pycache__/
 .env
 serviceAccountKey*.json
 *.db
+*.db-journal
 .DS_Store
 firebase-adminsdk.json
 backend/live_models.json
