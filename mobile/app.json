@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "Smart Child Health Monitor",
+    "slug": "smart-child-health-parent",
+    "version": "1.0.0",
+    "scheme": "childmonitor",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.smartchildmonitor.parent",
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.com.smartchildmonitor.shared"
+        ]
+      }
+    },
+    "android": {
+      "package": "com.smartchildmonitor.parent",
+      "permissions": [
+        "POST_NOTIFICATIONS"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-notifications",
+      "./plugins/withChildHealthWidgets"
+    ],
+    "extra": {
+      "apiBaseUrl": "http://10.0.2.2:8001"
+    }
+  }
+}
