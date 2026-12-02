@@ -1,0 +1,10 @@
+pandas
+numpy
+matplotlib
+fastapi
+uvicorn
+firebase-admin
+python-dotenv
+pytest
+httpx
+openpyxl

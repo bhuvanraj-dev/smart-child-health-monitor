@@ -1,0 +1,11 @@
+flowchart LR
+    Data[Synthetic data] --> Baseline[Baseline]
+    Baseline --> Detectors[Rule detectors]
+    Detectors --> Alerts[Alert manager]
+    Alerts --> API[FastAPI]
+    API --> SQLite[(SQLite)]
+    Alerts --> FCM[Firebase FCM]
+    API --> Browser[Browser dashboard]
+    Browser --> Dashboard[Dashboard]
+    API --> Advice[Advice module]
+    Advice --> API

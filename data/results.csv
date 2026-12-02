@@ -1,0 +1,4 @@
+detector,child_id,baseline_group,episodes,detected_episodes,missed_episodes,alert_events,matched_alert_events,false_alarms,evaluation_days,false_alarms_per_child_per_day,sensitivity,precision,median_detection_delay_minutes,p90_detection_delay_minutes
+fixed,COHORT,cohort,32,25,7,122,52,70,230.0,0.30434782608695654,0.78125,0.4262295081967213,30.0,186.00000000000009
+personalized_fever_only,COHORT,cohort,32,32,0,34,34,0,230.0,0.0,1.0,1.0,0.0,30.0
+personalized_watch_or_fever,COHORT,cohort,32,32,0,41,36,5,230.0,0.021739130434782608,1.0,0.8780487804878049,-60.0,-30.0

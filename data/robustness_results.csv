@@ -1,0 +1,55 @@
+scenario,cohort_group,seed,detector,false_alarms_per_child_per_day_mean,false_alarms_per_child_per_day_std,sensitivity_mean,sensitivity_std,precision_mean,precision_std,median_detection_delay_minutes_mean,median_detection_delay_minutes_std,missed_episodes_mean,missed_episodes_std,scenario_note
+base,all_children,42,fixed,0.30434782608695654,,0.78125,,0.4262295081967213,,30.0,,7.0,,Reference cohort generated with seed 42 and default settings.
+base,all_children,42,personalized_fever_only,0.0,,1.0,,1.0,,0.0,,0.0,,Reference cohort generated with seed 42 and default settings.
+base,all_children,42,personalized_watch_or_fever,0.021739130434782608,,1.0,,0.8780487804878049,,-60.0,,0.0,,Reference cohort generated with seed 42 and default settings.
+base,children_1_5,42,fixed,0.0,,1.0,,1.0,,90.0,,0.0,,Reference cohort generated with seed 42 and default settings.
+base,children_1_5,42,personalized_fever_only,0.0,,1.0,,1.0,,30.0,,0.0,,Reference cohort generated with seed 42 and default settings.
+base,children_1_5,42,personalized_watch_or_fever,0.017391304347826087,,1.0,,0.875,,-60.0,,0.0,,Reference cohort generated with seed 42 and default settings.
+base,children_6_10,42,fixed,0.6086956521739131,,0.6111111111111112,,0.24731182795698925,,30.0,,7.0,,Reference cohort generated with seed 42 and default settings.
+base,children_6_10,42,personalized_fever_only,0.0,,1.0,,1.0,,0.0,,0.0,,Reference cohort generated with seed 42 and default settings.
+base,children_6_10,42,personalized_watch_or_fever,0.02608695652173913,,1.0,,0.88,,-75.0,,0.0,,Reference cohort generated with seed 42 and default settings.
+seeds_1_5,all_children,1-5,fixed,0.25478260869565217,0.05122322252181961,0.8083752570195839,0.02474279126568939,0.45365084585381615,0.07528424017509207,36.0,13.416407864998739,6.0,1.0,Mean and standard deviation across independently seeded cohorts 1-5.
+seeds_1_5,all_children,1-5,personalized_fever_only,0.0,0.0,1.0,0.0,1.0,0.0,12.0,16.431676725154983,0.0,0.0,Mean and standard deviation across independently seeded cohorts 1-5.
+seeds_1_5,all_children,1-5,personalized_watch_or_fever,0.017391304347826087,0.008695652173913045,1.0,0.0,0.8940334811387445,0.04995018117770039,-57.0,6.708203932499369,0.0,0.0,Mean and standard deviation across independently seeded cohorts 1-5.
+seeds_1_5,children_1_5,1-5,fixed,0.0,0.0,1.0,0.0,1.0,0.0,84.0,22.74862633215465,0.0,0.0,Mean and standard deviation across independently seeded cohorts 1-5.
+seeds_1_5,children_1_5,1-5,personalized_fever_only,0.0,0.0,1.0,0.0,1.0,0.0,18.0,16.431676725154983,0.0,0.0,Mean and standard deviation across independently seeded cohorts 1-5.
+seeds_1_5,children_1_5,1-5,personalized_watch_or_fever,0.010434782608695651,0.01133774331339591,1.0,0.0,0.9336532507739939,0.07535374121068951,-51.0,13.416407864998739,0.0,0.0,Mean and standard deviation across independently seeded cohorts 1-5.
+seeds_1_5,children_6_10,1-5,fixed,0.5095652173913043,0.10244644504363921,0.6259407096171803,0.039969512479153875,0.2650081300813008,0.06649237854042339,0.0,21.213203435596427,6.0,1.0,Mean and standard deviation across independently seeded cohorts 1-5.
+seeds_1_5,children_6_10,1-5,personalized_fever_only,0.0,0.0,1.0,0.0,1.0,0.0,15.0,15.0,0.0,0.0,Mean and standard deviation across independently seeded cohorts 1-5.
+seeds_1_5,children_6_10,1-5,personalized_watch_or_fever,0.02434782608695652,0.015555255495650712,1.0,0.0,0.8672993006230992,0.07771596593479645,-57.0,6.708203932499369,0.0,0.0,Mean and standard deviation across independently seeded cohorts 1-5.
+noise_1_5x,all_children,42,fixed,0.4217391304347826,,0.78125,,0.389937106918239,,30.0,,7.0,,Measurement noise standard deviation increased from 0.10 C to 0.15 C.
+noise_1_5x,all_children,42,personalized_fever_only,0.0,,1.0,,1.0,,30.0,,0.0,,Measurement noise standard deviation increased from 0.10 C to 0.15 C.
+noise_1_5x,all_children,42,personalized_watch_or_fever,0.36086956521739133,,1.0,,0.3252032520325203,,-60.0,,0.0,,Measurement noise standard deviation increased from 0.10 C to 0.15 C.
+noise_1_5x,children_1_5,42,fixed,0.0,,1.0,,1.0,,90.0,,0.0,,Measurement noise standard deviation increased from 0.10 C to 0.15 C.
+noise_1_5x,children_1_5,42,personalized_fever_only,0.0,,1.0,,1.0,,30.0,,0.0,,Measurement noise standard deviation increased from 0.10 C to 0.15 C.
+noise_1_5x,children_1_5,42,personalized_watch_or_fever,0.3826086956521739,,1.0,,0.2413793103448276,,-60.0,,0.0,,Measurement noise standard deviation increased from 0.10 C to 0.15 C.
+noise_1_5x,children_6_10,42,fixed,0.8434782608695652,,0.6111111111111112,,0.224,,30.0,,7.0,,Measurement noise standard deviation increased from 0.10 C to 0.15 C.
+noise_1_5x,children_6_10,42,personalized_fever_only,0.0,,1.0,,1.0,,15.0,,0.0,,Measurement noise standard deviation increased from 0.10 C to 0.15 C.
+noise_1_5x,children_6_10,42,personalized_watch_or_fever,0.3391304347826087,,1.0,,0.4,,-90.0,,0.0,,Measurement noise standard deviation increased from 0.10 C to 0.15 C.
+noise_2x,all_children,42,fixed,0.5391304347826087,,0.78125,,0.40096618357487923,,30.0,,7.0,,Measurement noise standard deviation increased from 0.10 C to 0.20 C.
+noise_2x,all_children,42,personalized_fever_only,0.004347826086956522,,1.0,,0.9824561403508771,,30.0,,0.0,,Measurement noise standard deviation increased from 0.10 C to 0.20 C.
+noise_2x,all_children,42,personalized_watch_or_fever,1.3608695652173912,,1.0,,0.12813370473537605,,-90.0,,0.0,,Measurement noise standard deviation increased from 0.10 C to 0.20 C.
+noise_2x,children_1_5,42,fixed,0.008695652173913044,,1.0,,0.9807692307692307,,90.0,,0.0,,Measurement noise standard deviation increased from 0.10 C to 0.20 C.
+noise_2x,children_1_5,42,personalized_fever_only,0.0,,1.0,,1.0,,30.0,,0.0,,Measurement noise standard deviation increased from 0.10 C to 0.20 C.
+noise_2x,children_1_5,42,personalized_watch_or_fever,1.4521739130434783,,1.0,,0.08743169398907104,,-60.0,,0.0,,Measurement noise standard deviation increased from 0.10 C to 0.20 C.
+noise_2x,children_6_10,42,fixed,1.0695652173913044,,0.6111111111111112,,0.2064516129032258,,30.0,,7.0,,Measurement noise standard deviation increased from 0.10 C to 0.20 C.
+noise_2x,children_6_10,42,personalized_fever_only,0.008695652173913044,,1.0,,0.9655172413793104,,15.0,,0.0,,Measurement noise standard deviation increased from 0.10 C to 0.20 C.
+noise_2x,children_6_10,42,personalized_watch_or_fever,1.2695652173913043,,1.0,,0.17045454545454544,,-105.0,,0.0,,Measurement noise standard deviation increased from 0.10 C to 0.20 C.
+imperfect_rhythm,all_children,42,fixed,0.2782608695652174,,0.7931034482758621,,0.4666666666666667,,60.0,,6.0,,Daily peak shifts by up to 1 hour and daily level by up to 0.15 C.
+imperfect_rhythm,all_children,42,personalized_fever_only,0.0,,1.0,,1.0,,30.0,,0.0,,Daily peak shifts by up to 1 hour and daily level by up to 0.15 C.
+imperfect_rhythm,all_children,42,personalized_watch_or_fever,0.034782608695652174,,1.0,,0.7837837837837838,,-60.0,,0.0,,Daily peak shifts by up to 1 hour and daily level by up to 0.15 C.
+imperfect_rhythm,children_1_5,42,fixed,0.0,,1.0,,1.0,,90.0,,0.0,,Daily peak shifts by up to 1 hour and daily level by up to 0.15 C.
+imperfect_rhythm,children_1_5,42,personalized_fever_only,0.0,,1.0,,1.0,,30.0,,0.0,,Daily peak shifts by up to 1 hour and daily level by up to 0.15 C.
+imperfect_rhythm,children_1_5,42,personalized_watch_or_fever,0.008695652173913044,,1.0,,0.9285714285714286,,-60.0,,0.0,,Daily peak shifts by up to 1 hour and daily level by up to 0.15 C.
+imperfect_rhythm,children_6_10,42,fixed,0.5565217391304348,,0.625,,0.14666666666666667,,-15.0,,6.0,,Daily peak shifts by up to 1 hour and daily level by up to 0.15 C.
+imperfect_rhythm,children_6_10,42,personalized_fever_only,0.0,,1.0,,1.0,,0.0,,0.0,,Daily peak shifts by up to 1 hour and daily level by up to 0.15 C.
+imperfect_rhythm,children_6_10,42,personalized_watch_or_fever,0.06086956521739131,,1.0,,0.6956521739130435,,-75.0,,0.0,,Daily peak shifts by up to 1 hour and daily level by up to 0.15 C.
+sensor_faults,all_children,42,fixed,0.33043478260869563,,0.8125,,0.42424242424242425,,45.0,,6.0,,"1% single-reading +/-0.8 C spikes and 2% row drops. Missing rows break the 30-minute cadence: the personalized detector still treats four rows as two hours, and metrics join adjacent remaining rows into event runs."
+sensor_faults,all_children,42,personalized_fever_only,0.0,,1.0,,1.0,,0.0,,0.0,,"1% single-reading +/-0.8 C spikes and 2% row drops. Missing rows break the 30-minute cadence: the personalized detector still treats four rows as two hours, and metrics join adjacent remaining rows into event runs."
+sensor_faults,all_children,42,personalized_watch_or_fever,0.41304347826086957,,1.0,,0.2857142857142857,,-60.0,,0.0,,"1% single-reading +/-0.8 C spikes and 2% row drops. Missing rows break the 30-minute cadence: the personalized detector still treats four rows as two hours, and metrics join adjacent remaining rows into event runs."
+sensor_faults,children_1_5,42,fixed,0.034782608695652174,,1.0,,0.8857142857142857,,90.0,,0.0,,"1% single-reading +/-0.8 C spikes and 2% row drops. Missing rows break the 30-minute cadence: the personalized detector still treats four rows as two hours, and metrics join adjacent remaining rows into event runs."
+sensor_faults,children_1_5,42,personalized_fever_only,0.0,,1.0,,1.0,,30.0,,0.0,,"1% single-reading +/-0.8 C spikes and 2% row drops. Missing rows break the 30-minute cadence: the personalized detector still treats four rows as two hours, and metrics join adjacent remaining rows into event runs."
+sensor_faults,children_1_5,42,personalized_watch_or_fever,0.4434782608695652,,1.0,,0.23880597014925373,,-60.0,,0.0,,"1% single-reading +/-0.8 C spikes and 2% row drops. Missing rows break the 30-minute cadence: the personalized detector still treats four rows as two hours, and metrics join adjacent remaining rows into event runs."
+sensor_faults,children_6_10,42,fixed,0.6260869565217392,,0.6666666666666666,,0.25773195876288657,,30.0,,6.0,,"1% single-reading +/-0.8 C spikes and 2% row drops. Missing rows break the 30-minute cadence: the personalized detector still treats four rows as two hours, and metrics join adjacent remaining rows into event runs."
+sensor_faults,children_6_10,42,personalized_fever_only,0.0,,1.0,,1.0,,0.0,,0.0,,"1% single-reading +/-0.8 C spikes and 2% row drops. Missing rows break the 30-minute cadence: the personalized detector still treats four rows as two hours, and metrics join adjacent remaining rows into event runs."
+sensor_faults,children_6_10,42,personalized_watch_or_fever,0.3826086956521739,,1.0,,0.3333333333333333,,-60.0,,0.0,,"1% single-reading +/-0.8 C spikes and 2% row drops. Missing rows break the 30-minute cadence: the personalized detector still treats four rows as two hours, and metrics join adjacent remaining rows into event runs."

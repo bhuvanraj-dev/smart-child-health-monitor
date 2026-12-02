@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+serviceAccountKey*.json
+*.db
+.DS_Store
+firebase-adminsdk.json
+backend/live_models.json
+data/real/raw/
+.env
+backend/.env
+*serviceAccountKey*.json
+*.db
+backend/live_models.json
+.venv_verify/
+node_modules/

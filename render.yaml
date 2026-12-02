@@ -1,0 +1,29 @@
+services:
+  - type: web
+    plan: free
+    name: smart-child-health-monitor
+    runtime: python
+    buildCommand: pip install -r requirements.txt && python scripts/build_data.py
+    startCommand: python -m uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: COOLDOWN_MINUTES
+        value: "30"
+      - key: DATABASE_PATH
+        value: backend/alerts.db
+      - key: ALLOWED_ORIGINS
+        value: http://localhost:8000
+      - key: GOOGLE_APPLICATION_CREDENTIALS
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: FIREBASE_CREDENTIALS_JSON
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ADVICE_MODE
+        value: "template"
+      - key: LLM_MODEL
+        value: "claude-haiku-5-5"
+
+

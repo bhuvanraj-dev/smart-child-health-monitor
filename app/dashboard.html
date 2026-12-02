@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#1F3864">
+    <title>Smart Child Health Monitor — Simulated Dashboard</title>
+    <link rel="stylesheet" href="dashboard.css">
+    <link rel="stylesheet" href="parent.css">
+    <link rel="stylesheet" href="clinician.css">
+    <script src="firebase-config.js"></script>
+    <script src="vendor/chart.umd.min.js"></script>
+    <script type="module" src="dashboard.js"></script>
+    <script type="module" src="parent.js"></script>
+    <script type="module" src="clinician.js"></script>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#0E6B7A">
+    <link rel="icon" href="icons/icon-192.png">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
+  </head>
+  <body>
+    <div class="theme-background" aria-hidden="true">
+      <svg class="heartbeat-decoration" viewBox="0 0 800 100" aria-hidden="true" focusable="false">
+        <path d="M0 54 H170 L205 54 L220 20 L245 82 L267 54 H800" fill="none" />
+      </svg>
+    </div>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="dashboard.html" aria-label="Smart Child Health Monitor dashboard">
+          <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true" focusable="false">
+            <path d="M20 34 C10 27 5 20 5 13 C5 8 9 5 14 5 C17 5 19 7 20 10 C21 7 23 5 26 5 C31 5 35 8 35 13 C35 20 30 27 20 34Z" fill="none" stroke="currentColor" stroke-width="2"/>
+            <path d="M8 20 H14 L17 14 L21 27 L24 20 H32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Smart Child Health Monitor</span>
+        </a>
+        <div class="header-actions">
+          <span class="data-source-badge" id="header-data-source">Simulated dataset</span>
+          <label class="presentation-toggle">
+            <input id="presentation-mode" type="checkbox">
+            Presentation mode
+          </label>
+        </div>
+      </div>
+    </header>
+
+    <main class="page-shell">
+      <div class="safety-banner" role="note">
+        Not a medical device. Consult a doctor if you are worried about a child.
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Dashboard sections">
+        <button id="tab-parent" class="tab-button" type="button" role="tab" aria-selected="true" aria-controls="panel-parent">Parent view</button>
+        <button id="tab-clinician" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-clinician" tabindex="-1">Clinician view</button>
+        <button id="tab-live" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-live" tabindex="-1">Compare</button>
+        <button id="tab-evaluation" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-evaluation" tabindex="-1">Results</button>
+        <button id="tab-about" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-about" tabindex="-1">About</button>
+      </nav>
+
+      <section id="panel-parent" class="tab-panel" role="tabpanel" aria-labelledby="tab-parent">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">PARENT VIEW</p>
+            <div class="title-row">
+              <h1>How is this child's temperature?</h1>
+              <span class="data-source-badge" id="parent-data-source">Simulated dataset</span>
+            </div>
+          </div>
+        </div>
+        <div class="parent-layout">
+          <section class="card parent-controls" aria-labelledby="parent-controls-title">
+            <h2 id="parent-controls-title">Choose a child and scenario</h2>
+            <div class="parent-control-grid">
+              <label>Child
+                <select id="parent-child"><option>Loading children…</option></select>
+              </label>
+              <label>Scenario
+                <select id="parent-scenario"><option>Loading scenarios…</option></select>
+              </label>
+            </div>
+            <div class="parent-timeline">
+              <label for="parent-slider">Reading in this window</label>
+              <input id="parent-slider" type="range" min="0" max="0" value="0">
+              <div class="timeline-actions">
+                <button id="parent-play" class="button button-primary" type="button">Play</button>
+                <span id="parent-time" class="state-message" role="status">Loading…</span>
+              </div>
+            </div>
+            <p id="parent-error" class="inline-error" role="alert" hidden></p>
+          </section>
+
+          <article class="card parent-status" aria-labelledby="parent-status-title">
+            <h2 id="parent-status-title">Current status</h2>
+            <div id="parent-status-badge" class="parent-status-badge" aria-live="polite"></div>
+            <div class="parent-temperature"><strong id="parent-temperature">—</strong><span>C</span></div>
+            <dl class="parent-reading-details">
+              <div><dt>Usual for this time</dt><dd id="parent-usual">—</dd></div>
+              <div><dt>Difference</dt><dd id="parent-difference">—</dd></div>
+              <div><dt>Last reading</dt><dd id="parent-reading-time">—</dd></div>
+            </dl>
+            <p id="parent-fixed-state" class="parent-fixed-state">Fixed 38 C rule: —</p>
+            <p id="parent-summary" class="parent-summary">Loading…</p>
+          </article>
+
+          <article class="card parent-advice" aria-labelledby="parent-advice-title">
+            <h2 id="parent-advice-title">What to do</h2>
+            <span id="parent-advice-source" class="advice-source-badge">Template</span>
+            <p id="parent-advice-text" class="advice-message">Loading guidance…</p>
+            <p id="parent-advice-disclaimer" class="disclaimer">This is not a medical diagnosis.</p>
+            <details>
+              <summary>Safety details</summary>
+              <p id="parent-advice-safety" class="state-message">No safety details yet.</p>
+            </details>
+          </article>
+
+          <section class="card parent-chart-card" aria-labelledby="parent-chart-title">
+            <h2 id="parent-chart-title">Today at a glance</h2>
+            <div class="parent-chart-wrap">
+              <canvas id="parent-temperature-chart" role="img" aria-label="Temperature readings up to the selected time"></canvas>
+            </div>
+          </section>
+
+          <article class="card parent-alerts" aria-labelledby="parent-alerts-title">
+            <h2 id="parent-alerts-title">Alerts timeline</h2>
+            <ol id="parent-alerts" class="alert-list" aria-live="polite"></ol>
+            <p id="parent-alerts-empty" class="state-message">No alerts reached this point.</p>
+          </article>
+
+          <article class="card parent-push" aria-labelledby="parent-push-title">
+            <h2 id="parent-push-title">Get alerts on this device</h2>
+            <label class="checkbox-label">
+              <input id="parent-push-toggle" type="checkbox">
+              Send push alerts for this child
+            </label>
+            <button id="parent-enable-push" class="button button-secondary" type="button">Enable push notifications</button>
+            <p id="parent-push-status" class="state-message" role="status">Push notifications are not enabled.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="panel-clinician" class="tab-panel" role="tabpanel" aria-labelledby="tab-clinician" hidden>
+        <div class="clinician-header">
+          <div>
+            <p class="eyebrow">CLINICIAN VIEW</p>
+            <h1>Monitoring summary</h1>
+            <div class="clinician-heading-meta"><strong id="clinician-patient">Patient: —</strong><span id="clinician-source" class="data-source-badge">Simulated dataset</span><span id="clinician-window">Window: —</span></div>
+          </div>
+          <button id="clinician-print" class="button button-secondary" type="button">Print one-page summary</button>
+        </div>
+        <section class="card clinician-controls" aria-label="Clinician selectors">
+          <div class="clinician-control-grid">
+            <label>Child<select id="clinician-child"><option>Loading…</option></select></label>
+            <label>Start day<select id="clinician-start"></select></label>
+            <label>Length<select id="clinician-length"><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select></label>
+          </div>
+          <p id="clinician-error" class="inline-error" role="alert" hidden></p>
+        </section>
+        <section id="clinician-summary-tiles" class="clinician-tiles" aria-label="Summary tiles"></section>
+        <section class="card clinician-chart-card"><div class="card-heading"><h2>Temperature trend</h2></div><div class="clinician-chart-wrap"><canvas id="clinician-trend-chart" role="img" aria-label="Clinician temperature trend"></canvas></div><div id="clinician-legend" class="chart-legend"></div></section>
+        <section class="card"><h2>Alert log</h2><div class="table-scroll"><table><thead><tr><th><button id="clinician-sort-time" class="table-sort" type="button">Time ↕</button></th><th>Level</th><th>Temperature</th><th>Difference from usual</th><th>Detector</th><th>Delivery</th></tr></thead><tbody id="clinician-alert-log"></tbody></table></div></section>
+        <section class="card"><h2>How the system decides</h2><div id="clinician-config" class="clinician-config"></div></section>
+        <section class="clinician-limits" aria-label="Limits"><strong>Limits:</strong> Simulated data · single signal · thresholds set on simulated data · monitoring aid · not a diagnosis.</section>
+      </section>
+
+      <section id="panel-live" class="tab-panel" role="tabpanel" aria-labelledby="tab-live" hidden>
+        <div id="backend-offline" class="offline-banner" role="alert" hidden>
+          Backend offline, start it with: python -m uvicorn backend.main:app --port 8001
+        </div>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">REPLAY</p>
+            <div class="title-row">
+              <h1>Live monitor</h1>
+              <span class="data-source-badge"></span>
+            </div>
+          </div>
+          <p class="section-description">Explore generated readings and detector states over time.</p>
+        </div>
+
+        <section class="card controls-card" aria-labelledby="controls-title">
+          <h2 id="controls-title">Replay controls</h2>
+          <p id="children-state" class="state-message" role="status" aria-live="polite">Loading children…</p>
+          <div class="control-grid">
+            <label>
+              Demo presets
+              <select id="demo-presets" disabled>
+                <option value="">Loading demo presets…</option>
+              </select>
+              <span id="demo-presets-state" class="field-help" role="status" aria-live="polite"></span>
+            </label>
+            <label>
+              Child <span class="field-help">mean healthy temperature shown</span>
+              <select id="child-select" disabled>
+                <option value="">Loading children…</option>
+              </select>
+            </label>
+            <label>
+              Start day
+              <input id="start-day" type="number" min="8" max="30" value="8" step="1" inputmode="numeric">
+              <span class="field-help">Days 1-7 are the baseline training period, so replay starts from day 8.</span>
+              <span id="window-note" class="field-help" role="status" aria-live="polite"></span>
+            </label>
+            <label>
+              Window length
+              <select id="window-days">
+                <option value="3">3 days</option>
+                <option value="7" selected>7 days</option>
+                <option value="14">14 days</option>
+              </select>
+            </label>
+            <label>
+              Detector
+              <select id="detector-mode">
+                <option value="fixed">Fixed 38 C</option>
+                <option value="personalized">Personalized</option>
+                <option value="compare">Compare both</option>
+              </select>
+            </label>
+            <label class="speed-control">
+              Replay speed: <output id="speed-output" for="replay-speed">10 readings/sec</output>
+              <input id="replay-speed" type="range" min="1" max="60" value="10">
+            </label>
+            <label class="checkbox-label">
+              <input id="send-push" type="checkbox">
+              Send push alerts to this browser
+            </label>
+          </div>
+          <div class="button-row">
+            <button id="start-replay" class="button button-primary" type="button" disabled>Start</button>
+            <button id="pause-replay" class="button button-secondary" type="button" disabled>Pause</button>
+            <button id="reset-replay" class="button button-secondary" type="button" disabled>Reset</button>
+            <button id="skip-replay" class="button button-secondary" type="button" disabled>Skip to end</button>
+            <span id="replay-state" class="state-message" role="status" aria-live="polite">Waiting for readings.</span>
+          </div>
+          <div class="push-controls">
+            <button id="enable-push" class="button button-secondary" type="button">Enable push notifications</button>
+            <p id="push-status" class="state-message" role="status" aria-live="polite">Push notifications are not enabled.</p>
+          </div>
+        </section>
+
+        <section class="card chart-card" aria-labelledby="chart-title">
+          <div class="card-heading">
+            <div>
+              <h2 id="chart-title">Temperature replay</h2>
+              <p id="readings-state" class="state-message" role="status" aria-live="polite">Loading readings…</p>
+            </div>
+            <span class="simulated-tag">SIMULATED</span>
+          </div>
+          <div id="readings-error" class="inline-error" role="alert" hidden></div>
+          <div class="chart-wrap">
+            <canvas id="temperature-chart" role="img" aria-label="Simulated temperature readings, baseline, fixed rule, and detector alerts"></canvas>
+          </div>
+          <div id="chart-legend" class="chart-legend" aria-label="Toggle chart series"></div>
+        </section>
+
+        <section class="status-grid" aria-label="Current simulated status">
+          <article class="card status-card">
+            <h2>Current reading</h2>
+            <dl class="reading-details">
+              <div><dt>Simulated time</dt><dd id="current-time">—</dd></div>
+              <div><dt>Temperature</dt><dd id="current-temperature">—</dd></div>
+              <div><dt>Expected baseline</dt><dd id="current-expected">—</dd></div>
+              <div><dt>Deviation (z-score)</dt><dd id="current-z">—</dd></div>
+            </dl>
+          </article>
+          <article id="fixed-status-card" class="card status-card">
+            <h2>Fixed 38 C rule</h2>
+            <p id="fixed-state" class="status-placeholder">Waiting for replay</p>
+          </article>
+          <article id="personalized-status-card" class="card status-card">
+            <h2>Personalized detector</h2>
+            <p id="personalized-state" class="status-placeholder">Waiting for replay</p>
+          </article>
+        </section>
+
+        <section class="counter-grid" aria-label="Replay counters">
+          <article class="counter-card"><span>Alerts raised</span><strong id="counter-alerts">0</strong></article>
+          <article class="counter-card"><span>Push sent</span><strong id="counter-push-sent">0</strong></article>
+          <article class="counter-card"><span>Blocked by cooldown</span><strong id="counter-blocked">0</strong></article>
+          <article class="counter-card"><span>False alarms so far</span><strong id="counter-false">0</strong></article>
+          <article class="counter-card"><span>Fever episodes detected so far</span><strong id="counter-episodes">0</strong></article>
+        </section>
+
+        <section class="alert-grid">
+          <article class="card" aria-labelledby="replay-alerts-title">
+            <h2 id="replay-alerts-title">Alerts in this replay</h2>
+            <p id="replay-alerts-empty" class="state-message">No alerts in this replay yet.</p>
+            <ol id="replay-alerts" class="alert-list" aria-live="polite"></ol>
+          </article>
+          <article class="card" aria-labelledby="advice-title">
+            <h2 id="advice-title">Advice</h2>
+            <span id="advice-source-badge" class="demo-label">Template</span>
+            <p id="advice-message" class="advice-message">No alert message yet.</p>
+            <p id="advice-disclaimer" class="disclaimer">This is not a medical diagnosis.</p>
+            <details>
+              <summary>Safety details</summary>
+              <div id="advice-safety-details" class="state-message">No advice checks yet.</div>
+            </details>
+          </article>
+          <article class="card" aria-labelledby="server-alerts-title">
+            <h2 id="server-alerts-title">Alert history from server</h2>
+            <p id="server-alerts-state" class="state-message" role="status" aria-live="polite">Loading alert history…</p>
+            <ol id="server-alerts" class="alert-list"></ol>
+          </article>
+        </section>
+      </section>
+
+      <section id="panel-live-data" class="tab-panel" role="tabpanel" aria-labelledby="tab-live-data" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">LIVE INPUT</p>
+            <div class="title-row">
+              <h1>Sensor input (pilot)</h1>
+              <span id="live-data-source-badge" class="data-source-badge">Live input</span>
+            </div>
+          </div>
+          <p class="section-description">Enter real-time readings for a pseudonymous child id.</p>
+        </div>
+
+        <div class="safety-banner" role="note">
+          Pilot use only. Use pseudonymous ids and get consent before entering anyone's readings. Not a medical device.
+        </div>
+
+        <section class="card controls-card" aria-labelledby="live-input-title">
+          <h2 id="live-input-title">Add a live reading</h2>
+          <div id="live-offline" class="inline-error" role="alert" hidden></div>
+          <div class="live-form-grid">
+            <label>
+              Child id
+              <input id="live-child-id" list="live-child-options" maxlength="30" pattern="[A-Za-z0-9_]+" placeholder="live_1" autocomplete="off" required>
+              <datalist id="live-child-options"></datalist>
+            </label>
+            <form id="live-reading-form" class="live-form-grid live-reading-form">
+              <label>
+                Temperature (C)
+                <input id="live-temperature" type="number" min="34" max="42" step="0.1" required>
+              </label>
+              <label>
+                Date and time
+                <input id="live-timestamp" type="datetime-local" required>
+              </label>
+              <label>
+                Source
+                <select id="live-source">
+                  <option value="thermometer_manual">Manual thermometer</option>
+                  <option value="device">Device</option>
+                  <option value="script">Script</option>
+                </select>
+              </label>
+              <label>
+                Note (optional)
+                <input id="live-note" type="text" maxlength="500">
+              </label>
+              <div class="live-form-actions">
+                <button class="button button-primary" type="submit">Add reading</button>
+                <p id="live-form-error" class="inline-error" role="alert" hidden></p>
+              </div>
+            </form>
+          </div>
+          <div class="button-row live-actions">
+            <button id="live-enable-push" class="button button-secondary" type="button">Enable push notifications</button>
+            <p id="live-push-status" class="state-message" role="status" aria-live="polite">Push notifications are not enabled for live data.</p>
+          </div>
+        </section>
+
+        <section class="live-status-grid" aria-label="Live data status">
+          <article class="card">
+            <h2>Baseline status</h2>
+            <p id="live-status-count" class="state-message">No live readings loaded.</p>
+            <div class="progress-row">
+              <progress id="live-baseline-progress" max="18" value="0" aria-label="Baseline learning progress"></progress>
+              <strong id="live-baseline-label">Learning 0/18</strong>
+            </div>
+            <p id="live-days-covered" class="state-message">Days covered: 0</p>
+          </article>
+          <article class="card live-state-card">
+            <h2>Current fixed state</h2>
+            <p id="live-fixed-state" class="status-placeholder">Waiting for readings</p>
+            <p id="live-current-temp" class="state-message">Temperature: —</p>
+          </article>
+          <article class="card live-state-card">
+            <h2>Current personalized state</h2>
+            <p id="live-personalized-state" class="status-placeholder">Learning</p>
+            <p id="live-expected-temp" class="state-message">Expected baseline: —</p>
+          </article>
+        </section>
+
+        <section class="card chart-card" aria-labelledby="live-chart-title">
+          <div class="card-heading">
+            <div>
+              <h2 id="live-chart-title">Live temperature readings</h2>
+              <p id="live-readings-state" class="state-message">Choose a child id to load readings.</p>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="live-temperature-chart" role="img" aria-label="Live temperatures, 38 degree line, and learned baseline limits"></canvas>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="live-alerts-title">
+          <h2 id="live-alerts-title">Live alerts and delivery results</h2>
+          <p id="live-alerts-empty" class="state-message">No live alerts for this child.</p>
+          <ol id="live-alerts" class="alert-list" aria-live="polite"></ol>
+        </section>
+      </section>
+
+      <section id="panel-evaluation" class="tab-panel" role="tabpanel" aria-labelledby="tab-evaluation" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">EVALUATION</p>
+            <div class="title-row">
+              <h1>Evaluation</h1>
+              <span class="data-source-badge"></span>
+            </div>
+            <section id="results-metrics" class="results-metrics" aria-label="Key results">
+              <article class="card metric-card"><h2>Fixed 38 C</h2><div id="fixed-metrics"></div><p class="metric-caption">Fixed threshold metrics from the simulated cohort.</p></article>
+              <article class="card metric-card"><h2>Personalized</h2><div id="personalized-metrics"></div><p class="metric-caption">Personalized watch or fever detector metrics.</p></article>
+            </section>
+            <section class="results-extra-grid">
+              <article class="card"><h2>Robustness</h2><div id="robustness-results"><p class="state-message">Loading robustness results…</p></div></article>
+              <article class="card"><h2>Real data</h2><div id="real-results"><p class="state-message">Loading real-data summary…</p></div><p class="state-message">Real recordings, 24 h per patient, no multi-day baseline, not a validation of the personalized detector.</p></article>
+            </section>
+          </div>
+          <p class="section-description">Summary metrics from the generated dataset.</p>
+        </div>
+        <section class="card table-card" aria-labelledby="cohort-title">
+          <h2 id="cohort-title">Cohort results</h2>
+          <p id="summary-state" class="state-message" role="status" aria-live="polite">Loading evaluation…</p>
+          <div id="summary-error" class="inline-error" role="alert" hidden></div>
+          <div class="table-scroll">
+            <table>
+              <caption>Detector performance across the simulated cohort</caption>
+              <thead><tr><th scope="col">Detector mode</th><th scope="col">False alarms / child / day</th><th scope="col">Sensitivity</th><th scope="col">Precision</th><th scope="col">Median delay (min)</th><th scope="col">90th percentile delay (min)</th><th scope="col">Missed episodes</th></tr></thead>
+              <tbody id="cohort-table"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="card table-card" aria-labelledby="per-child-title">
+          <h2 id="per-child-title">Per-child results</h2>
+          <p class="table-note">High/low baseline tags are the two highest and two lowest mean healthy temperatures, derived from /children.</p>
+          <div class="table-scroll">
+            <table>
+              <caption>Detector performance for each simulated child</caption>
+              <thead><tr><th scope="col">Child</th><th scope="col">Detector mode</th><th scope="col">False alarms / child / day</th><th scope="col">Sensitivity</th><th scope="col">Precision</th><th scope="col">Median delay (min)</th><th scope="col">90th percentile delay (min)</th><th scope="col">Missed episodes</th></tr></thead>
+              <tbody id="per-child-table"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="evaluation-charts">
+          <article class="card"><h2>False alarms per child per day</h2><div class="chart-wrap"><canvas id="false-alarms-chart" role="img" aria-label="Bar chart comparing false alarms per child per day"></canvas></div></article>
+          <article class="card"><h2>Sensitivity</h2><div class="chart-wrap"><canvas id="sensitivity-chart" role="img" aria-label="Bar chart comparing detector sensitivity"></canvas></div></article>
+        </section>
+        <p class="evaluation-disclaimer">Results are from simulated data and show how the methods behave, not clinical performance.</p>
+      </section>
+
+      <section id="panel-about" class="tab-panel" role="tabpanel" aria-labelledby="tab-about" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">PROJECT INFORMATION</p>
+            <div class="title-row">
+              <h1>About this demonstration</h1>
+              <span class="data-source-badge"></span>
+            </div>
+          </div>
+        </div>
+        <div class="about-grid">
+          <article class="card"><h2>Problem</h2><p>Temperature patterns differ from child to child. This demonstration explores how a personal baseline compares with one fixed temperature rule on generated readings.</p></article>
+          <article class="card"><h2>Method</h2><p>Per-child baseline: time-of-day sine and cosine fitted on the first 7 healthy days. Personalized detector: z-score plus rate of rise. Fixed rule: 38.0 C.</p></article>
+          <article class="card"><h2>Safety rules of the advice module</h2><p>Advice is only added after a detector state is produced. It is template or safety-checked text, never a diagnosis or treatment dose.</p></article>
+          <article class="card"><h2>Limitations</h2><p>Simulated data, single signal, thresholds tuned on simulated data, not clinically validated. This is not a medical device and does not provide medical advice.</p></article>
+          <article class="card"><h2>Team</h2><p>Smart Child Health Monitor project team.</p></article>
+          <article class="card"><h2>Sensor input (pilot)</h2><p>For consented pseudonymous pilot data only.</p><button id="open-sensor-input" class="button button-secondary" type="button">Open sensor input</button></article>
+        </div>
+        <section class="card pipeline-card" aria-label="System pipeline">
+          <h2>System pipeline</h2>
+          <div class="pipeline-flow" role="list">
+            <span role="listitem">Simulated or real data</span><b aria-hidden="true">→</b>
+            <span role="listitem">Baseline</span><b aria-hidden="true">→</b>
+            <span role="listitem">Detector</span><b aria-hidden="true">→</b>
+            <span role="listitem">Alert manager</span><b aria-hidden="true">→</b>
+            <span role="listitem">FastAPI + SQLite</span><b aria-hidden="true">→</b>
+            <span role="listitem">FCM</span><b aria-hidden="true">→</b>
+            <span role="listitem">Browser</span>
+          </div>
+        </section>
+      </section>
+    </main>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>
