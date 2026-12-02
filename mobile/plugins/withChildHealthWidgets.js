@@ -93,10 +93,17 @@ const withChildHealthWidgets = (config) => {
       src = src.replace(/package\s+[^\n]+\n/, (m) => `${m}${importStmt}\n`);
     }
     if (!src.includes("ChildWidgetBridgePackage()")) {
-      src = src.replace(
-        "PackageList(this).packages.apply {",
-        "PackageList(this).packages.apply {\n              add(ChildWidgetBridgePackage())"
-      );
+      if (src.includes("PackageList(this).packages.apply {")) {
+        src = src.replace(
+          "PackageList(this).packages.apply {",
+          "PackageList(this).packages.apply {\n              add(ChildWidgetBridgePackage())"
+        );
+      } else if (src.includes("val packages = PackageList(this).packages")) {
+        src = src.replace(
+          "return packages",
+          "packages.add(ChildWidgetBridgePackage())\n            return packages"
+        );
+      }
     }
     cfg.modResults.contents = src;
     return cfg;
