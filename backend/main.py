@@ -1,11 +1,13 @@
-import os
 import json
-from pathlib import Path
+import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import AsyncIterator, Literal
 
 from fastapi import FastAPI, Query, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -13,9 +15,14 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from backend import db
+from backend.auth_api import router as auth_router
 from backend.data_api import router as data_api_router
-from backend.fcm import push_status, send_push
+from backend.fcm import push_status, send_push, send_push_to_tokens
 from backend.live import router as live_data_router
+from backend.platform_api import router as platform_router
+from backend.reports import router as reports_router
+from backend.ws import manager as ws_manager
+from backend.ws import router as ws_router
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -142,8 +149,38 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    if request.url.path == "/live/readings":
+        body = exc.body if isinstance(exc.body, dict) else {}
+        temp_val = body.get("temperature_c")
+        try:
+            temp_float = float(temp_val) if temp_val is not None else None
+        except (TypeError, ValueError):
+            temp_float = None
+        db.log_data_quality_event(
+            child_id=str(body["child_id"]) if body.get("child_id") else None,
+            device_id=str(body["device_id"]) if body.get("device_id") else None,
+            source=str(body["source"]) if body.get("source") else None,
+            event_type="invalid_reading",
+            temperature_c=temp_float,
+            reading_timestamp=str(body["timestamp"]) if body.get("timestamp") else None,
+            detail="; ".join(
+                f"{'.'.join(str(part) for part in err.get('loc', []))}: {err.get('msg', 'invalid')}"
+                for err in exc.errors()
+            ),
+        )
+    return await request_validation_exception_handler(request, exc)
+
+
+app.include_router(auth_router)
 app.include_router(data_api_router)
 app.include_router(live_data_router)
+app.include_router(platform_router)
+app.include_router(reports_router)
+app.include_router(ws_router)
 
 
 class TokenRegistration(BaseModel):
@@ -157,6 +194,7 @@ class AlertRequest(BaseModel):
     temperature: float
     message: str = Field(min_length=1, max_length=2000)
     timestamp: str = Field(max_length=64)
+    data_source: str = Field(default="simulation", max_length=40)
 
     @field_validator("timestamp")
     @classmethod
@@ -182,7 +220,8 @@ def create_alert(request: AlertRequest) -> dict[str, bool | str]:
     return result
 
 
-def deliver_alert(request: AlertRequest) -> tuple[dict[str, bool | str], int]:
+def create_alert_record(request: AlertRequest) -> tuple[int, str]:
+    """Persist an alert independently of notification dispatch."""
     message = request.message.strip()
     if DISCLAIMER.lower() not in message.lower():
         message = f"{message} {DISCLAIMER}".strip()
@@ -193,49 +232,137 @@ def deliver_alert(request: AlertRequest) -> tuple[dict[str, bool | str], int]:
         temperature=request.temperature,
         message=message,
         timestamp=request.timestamp,
+        category=request.level.lower(),
+        data_source=request.data_source,
     )
+    ws_manager.emit_sync(
+        event_type="alert.created",
+        child_id=request.child_id,
+        payload={
+            "id": alert_id,
+            "child_id": request.child_id,
+            "level": request.level,
+            "temperature": request.temperature,
+            "message": message,
+            "timestamp": request.timestamp,
+            "status": "active",
+            "data_source": request.data_source,
+        },
+        dedup_key=f"alert:{alert_id}",
+    )
+    return alert_id, message
 
-    token = db.get_token(request.child_id)
-    if token is None:
-        return (
-            {"sent": False, "reason": "No FCM token is registered for this child."},
-            alert_id,
+
+def dispatch_alert_notifications(
+    request: AlertRequest, alert_id: int, message: str
+) -> dict[str, bool | str]:
+    """Dispatch notifications to all authorized parent/device tokens with cooldown and logging."""
+    tokens = db.get_target_fcm_tokens_for_child(request.child_id)
+    if not tokens:
+        db.log_notification(
+            alert_id=alert_id,
+            user_id=None,
+            child_id=request.child_id,
+            token_id=None,
+            platform=None,
+            status="no_tokens",
+            detail="No FCM token is registered for this child.",
         )
+        return {"sent": False, "reason": "No FCM token is registered for this child."}
 
     push_enabled, credential_error = push_status()
     if not push_enabled:
         reason = "Push is disabled because Firebase credentials are not configured."
         if credential_error:
             reason = f"{reason} {credential_error}"
-        return ({"sent": False, "reason": reason}, alert_id)
+        db.log_notification(
+            alert_id=alert_id,
+            user_id=None,
+            child_id=request.child_id,
+            token_id=None,
+            platform=None,
+            status="push_disabled",
+            detail=reason,
+        )
+        return {"sent": False, "reason": reason}
 
     reservation = db.reserve_push_cooldown(
         request.child_id, request.level, COOLDOWN_MINUTES
     )
     if reservation is None:
-        return (
-            {
-                "sent": False,
-                "reason": "Cooldown active for this child and alert level.",
-            },
-            alert_id,
+        db.log_notification(
+            alert_id=alert_id,
+            user_id=None,
+            child_id=request.child_id,
+            token_id=None,
+            platform=None,
+            status="cooldown_suppressed",
+            detail="Cooldown active for this child and alert level.",
         )
+        return {
+            "sent": False,
+            "reason": "Cooldown active for this child and alert level.",
+        }
 
     title = "Fever alert" if request.level == "Fever" else "Temperature watch"
     data = {
+        "alert_id": str(alert_id),
         "child_id": request.child_id,
         "level": request.level,
         "temperature": str(request.temperature),
         "message": message,
         "timestamp": request.timestamp,
     }
-    try:
-        send_push(token, title, message, data)
-    except Exception as error:
-        db.release_push_cooldown(request.child_id, request.level, reservation)
-        return ({"sent": False, "reason": f"Firebase push failed: {error}"}, alert_id)
+    outcomes = send_push_to_tokens(
+        tokens=tokens,
+        title=title,
+        body=message,
+        data=data,
+        sender=send_push,
+    )
 
-    return ({"sent": True, "reason": "Push notification sent."}, alert_id)
+    sent_count = 0
+    first_error: str | None = None
+    for outcome in outcomes:
+        if outcome["sent"]:
+            sent_count += 1
+            db.touch_fcm_token(outcome["token_id"])
+            db.log_notification(
+                alert_id=alert_id,
+                user_id=outcome["user_id"],
+                child_id=request.child_id,
+                token_id=outcome["token_id"],
+                platform=outcome["platform"],
+                status="sent",
+                provider_message_id=outcome["message_id"],
+                detail="Push notification sent.",
+            )
+        else:
+            if first_error is None:
+                first_error = outcome["error"] or "Unknown error"
+            if outcome["expired"]:
+                db.deactivate_fcm_token(outcome["token"])
+            db.log_notification(
+                alert_id=alert_id,
+                user_id=outcome["user_id"],
+                child_id=request.child_id,
+                token_id=outcome["token_id"],
+                platform=outcome["platform"],
+                status="expired_token" if outcome["expired"] else "failed",
+                detail=outcome["error"],
+            )
+
+    if sent_count == 0:
+        db.release_push_cooldown(request.child_id, request.level, reservation)
+        return {"sent": False, "reason": f"Firebase push failed: {first_error}"}
+
+    return {"sent": True, "reason": "Push notification sent."}
+
+
+def deliver_alert(request: AlertRequest) -> tuple[dict[str, bool | str], int]:
+    alert_id, message = create_alert_record(request)
+    result = dispatch_alert_notifications(request, alert_id, message)
+    return result, alert_id
 
 
 @app.get("/alerts")
@@ -260,6 +387,7 @@ def health() -> dict[str, str | int]:
         "data": "missing" if missing_required_data_files() else "ok",
         "cooldown_minutes": COOLDOWN_MINUTES,
         "advice": advice_status,
+        "ws_connections": ws_manager.active_connection_count(),
     }
 
 

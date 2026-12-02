@@ -1,6 +1,9 @@
+from __future__ import annotations
+
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 from dotenv import load_dotenv
 
@@ -25,6 +28,17 @@ def push_status() -> tuple[bool, str | None]:
     if credentials_path:
         return False, "The file set by GOOGLE_APPLICATION_CREDENTIALS was not found."
     return False, None
+
+
+def _is_expired_token_error(error: Exception) -> bool:
+    name = type(error).__name__.lower()
+    message = str(error).lower()
+    return (
+        "unregistered" in name
+        or "registration-token-not-registered" in message
+        or "requested entity was not found" in message
+        or "not a valid fcm registration token" in message
+    )
 
 
 def send_push(token: str, title: str, body: str, data: dict) -> str:
@@ -53,3 +67,45 @@ def send_push(token: str, title: str, body: str, data: dict) -> str:
         token=token,
     )
     return messaging.send(message, app=app)
+
+
+def send_push_to_tokens(
+    *,
+    tokens: list[dict[str, Any]],
+    title: str,
+    body: str,
+    data: dict[str, Any],
+    sender=send_push,
+) -> list[dict[str, Any]]:
+    """Send a push notification across multiple device tokens and classify failures."""
+    results: list[dict[str, Any]] = []
+    for entry in tokens:
+        token = str(entry["token"])
+        try:
+            message_id = sender(token, title, body, data)
+            results.append(
+                {
+                    "token_id": entry.get("id"),
+                    "user_id": entry.get("user_id"),
+                    "platform": entry.get("platform"),
+                    "token": token,
+                    "sent": True,
+                    "expired": False,
+                    "message_id": str(message_id) if message_id is not None else None,
+                    "error": None,
+                }
+            )
+        except Exception as error:
+            results.append(
+                {
+                    "token_id": entry.get("id"),
+                    "user_id": entry.get("user_id"),
+                    "platform": entry.get("platform"),
+                    "token": token,
+                    "sent": False,
+                    "expired": _is_expired_token_error(error),
+                    "message_id": None,
+                    "error": str(error),
+                }
+            )
+    return results

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, field_validator
 from baseline.baseline import fit_baseline
 from backend import db
 from backend.security import require_admin
+from backend.ws import manager as ws_manager
 from detector.live_detector import evaluate_readings
 from detector.personalized_detector import (
     FEVER_MIN_DEV,
@@ -57,8 +58,10 @@ class LiveReadingRequest(BaseModel):
     timestamp: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
-    source: Literal["thermometer_manual", "device", "script"]
+    source: Literal["thermometer_manual", "device", "script", "test"]
     note: str | None = Field(default=None, max_length=500)
+    device_id: str | None = Field(default=None, max_length=60)
+    sensor_error: str | None = Field(default=None, max_length=250)
 
     @field_validator("child_id")
     @classmethod
@@ -187,13 +190,15 @@ def _send_transition_alert(
     level: str,
     detector: str,
 ) -> dict[str, Any]:
-    from backend.main import AlertRequest, deliver_alert
     from backend.advice import generate_advice
+    from backend.main import AlertRequest, deliver_alert
 
     timestamp = datetime.fromisoformat(reading["timestamp"])
     time_of_day = (
-        "morning" if timestamp.hour < 12
-        else "afternoon" if timestamp.hour < 18
+        "morning"
+        if timestamp.hour < 12
+        else "afternoon"
+        if timestamp.hour < 18
         else "evening"
     )
     advice = generate_advice(
@@ -216,6 +221,7 @@ def _send_transition_alert(
             temperature=float(reading["temperature_c"]),
             message=message,
             timestamp=reading["timestamp"],
+            data_source=str(reading.get("source") or "live"),
         )
     )
     delivery = str(result["reason"])
@@ -230,7 +236,8 @@ def _send_transition_alert(
         sent=bool(result["sent"]),
         delivery=delivery,
     )
-    return {
+    alert_record = {
+        "alert_id": alert_id,
         "level": level,
         "detector": detector,
         "temperature": float(reading["temperature_c"]),
@@ -238,7 +245,15 @@ def _send_transition_alert(
         "message": message,
         "sent": bool(result["sent"]),
         "delivery": delivery,
+        "status": "active",
     }
+    ws_manager.emit_sync(
+        event_type="alert.created",
+        child_id=child_id,
+        payload=alert_record,
+        dedup_key=f"alert:{alert_id}",
+    )
+    return alert_record
 
 
 def _config() -> dict[str, float | int]:
@@ -260,17 +275,70 @@ def _child_id_query() -> str:
 
 @router.post("/readings", status_code=status.HTTP_201_CREATED)
 def post_reading(request: LiveReadingRequest) -> dict[str, Any]:
+    if request.sensor_error:
+        db.log_data_quality_event(
+            child_id=request.child_id,
+            device_id=request.device_id,
+            source=request.source,
+            event_type="sensor_error",
+            temperature_c=request.temperature_c,
+            reading_timestamp=request.timestamp,
+            detail=request.sensor_error,
+        )
+        if request.device_id:
+            device = db.record_device_heartbeat(
+                device_id=request.device_id,
+                sensor_error=request.sensor_error,
+            )
+            if device:
+                ws_manager.emit_sync(
+                    event_type="device.updated",
+                    child_id=request.child_id,
+                    payload=device,
+                )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Sensor error reported: {request.sensor_error}",
+        )
+
     reading = db.save_live_reading(
         child_id=request.child_id,
         timestamp=request.timestamp,
         temperature_c=request.temperature_c,
         source=request.source,
         note=request.note,
+        device_id=request.device_id,
     )
     if reading is None:
+        db.log_data_quality_event(
+            child_id=request.child_id,
+            device_id=request.device_id,
+            source=request.source,
+            event_type="duplicate_reading",
+            temperature_c=request.temperature_c,
+            reading_timestamp=request.timestamp,
+            detail="A reading for this child already exists within one minute.",
+        )
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A reading for this child already exists within one minute.",
+        )
+
+    db.upsert_child_profile(child_id=request.child_id)
+
+    device_record = None
+    if request.device_id:
+        device_record = db.record_device_reading(
+            device_id=request.device_id,
+            child_id=request.child_id,
+            timestamp=request.timestamp,
+            temperature_c=request.temperature_c,
+            source=request.source,
+        )
+        ws_manager.emit_sync(
+            event_type="device.updated",
+            child_id=request.child_id,
+            payload=device_record,
         )
 
     readings = db.list_live_readings(request.child_id)
@@ -278,6 +346,22 @@ def post_reading(request: LiveReadingRequest) -> dict[str, Any]:
     model = _model_for(request.child_id, readings, models)
     evaluated = _evaluations(readings, model)
     current = evaluated[-1]
+
+    if len(evaluated) > 1:
+        previous_ts = datetime.fromisoformat(evaluated[-2]["timestamp"])
+        current_ts = datetime.fromisoformat(current["timestamp"])
+        gap_hours = (current_ts - previous_ts).total_seconds() / 3600
+        if gap_hours > LIVE_MAX_GAP_HOURS:
+            db.log_data_quality_event(
+                child_id=request.child_id,
+                device_id=request.device_id,
+                source=request.source,
+                event_type="missing_gap",
+                temperature_c=request.temperature_c,
+                reading_timestamp=request.timestamp,
+                detail=f"Reading gap of {gap_hours:.1f} hours exceeded {LIVE_MAX_GAP_HOURS}h threshold.",
+            )
+
     alerts: list[dict[str, Any]] = []
     if len(evaluated) > 1:
         previous = evaluated[-2]
@@ -302,6 +386,38 @@ def post_reading(request: LiveReadingRequest) -> dict[str, Any]:
                     )
                 )
                 emitted_levels.add(level)
+
+        if (
+            previous["personalized_state"] != current["personalized_state"]
+            or previous["fixed_state"] != current["fixed_state"]
+        ):
+            ws_manager.emit_sync(
+                event_type="status.changed",
+                child_id=request.child_id,
+                payload={
+                    "child_id": request.child_id,
+                    "previous_personalized_state": previous["personalized_state"],
+                    "personalized_state": current["personalized_state"],
+                    "previous_fixed_state": previous["fixed_state"],
+                    "fixed_state": current["fixed_state"],
+                    "temperature_c": current["temperature_c"],
+                    "timestamp": current["timestamp"],
+                },
+                dedup_key=f"status:{request.child_id}:{reading['id']}",
+            )
+
+    ws_manager.emit_sync(
+        event_type="reading.created",
+        child_id=request.child_id,
+        payload={
+            "reading": reading,
+            "evaluation": current,
+            "baseline_status": "ready" if model is not None else "learning",
+            "device": device_record,
+        },
+        dedup_key=f"reading:{reading['id']}",
+    )
+
     return {"reading": reading, "evaluation": current, "alerts": alerts}
 
 
@@ -345,6 +461,22 @@ def get_live_status(child_id: str = _child_id_query()) -> dict[str, Any]:
         }
     )
     latest = evaluated[-1] if evaluated else None
+    devices = db.list_devices(child_id=child_id)
+    primary_device = devices[0] if devices else None
+    is_stale = True
+    if latest is not None:
+        age = (
+            datetime.now(timezone.utc) - datetime.fromisoformat(latest["timestamp"])
+        ).total_seconds()
+        stale_limit = (
+            int(primary_device["stale_timeout_seconds"])
+            if primary_device
+            else db.DEFAULT_STALE_TIMEOUT_SECONDS
+        )
+        is_stale = age > stale_limit or (
+            primary_device is not None and primary_device["status"] != "Connected"
+        )
+
     return {
         "child_id": child_id,
         "readings_count": len(readings),
@@ -353,6 +485,10 @@ def get_live_status(child_id: str = _child_id_query()) -> dict[str, Any]:
         "baseline_progress": progress,
         "config": _config(),
         "current": latest,
+        "data_source": latest["source"] if latest else "none",
+        "last_valid_timestamp": latest["timestamp"] if latest else None,
+        "is_stale": is_stale,
+        "device": primary_device,
         "alerts": db.list_live_alerts(child_id),
     }
 

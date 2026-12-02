@@ -8,3 +8,7 @@ python-dotenv
 pytest
 httpx
 openpyxl
+websockets
+fpdf2
+python-multipart
+PyJWT
