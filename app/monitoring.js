@@ -249,7 +249,7 @@ function connectWebSocket() {
       envelope.type === "simulation.tick"
     ) {
       window.dispatchEvent(new CustomEvent("schm-ws-event", { detail: envelope }));
-      void refreshPlatformData();
+      schedulePlatformRefresh(envelope.type === "simulation.tick" ? 250 : 650);
       if (envelope.type === "alert.created" && envelope.payload?.level) {
         showMonToast(
           `${envelope.payload.level} alert for ${envelope.child_id}: ${Number(envelope.payload.temperature).toFixed(1)} C`
@@ -788,43 +788,73 @@ async function loadAnalyticsData() {
   }
 }
 
+let refreshTimerId = null;
+let refreshInFlight = null;
+let refreshPending = false;
+let lastRefreshFinishedAt = 0;
+
+function schedulePlatformRefresh(delayMs = 350) {
+  if (!monState.accessToken) return;
+  if (refreshTimerId !== null) clearTimeout(refreshTimerId);
+  const sinceLast = Date.now() - lastRefreshFinishedAt;
+  const effectiveDelay = Math.max(delayMs, Math.max(0, 700 - sinceLast));
+  refreshTimerId = setTimeout(() => {
+    refreshTimerId = null;
+    void refreshPlatformData();
+  }, effectiveDelay);
+}
+
 async function refreshPlatformData() {
   if (!monState.accessToken) return;
-  try {
-    const statusFilter = document.querySelector("#ops-alert-status")?.value || "";
-    const alertQuery = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : "";
-    const [overview, children, alerts, devices, dq, notifications] = await Promise.all([
-      authFetch("/api/overview"),
-      authFetch("/api/children"),
-      authFetch(`/api/alerts${alertQuery}`),
-      authFetch("/api/devices"),
-      authFetch("/api/data-quality"),
-      authFetch("/api/notifications/history"),
-    ]);
-    monState.overview = overview;
-    monState.children = children;
-    monState.alerts = alerts;
-    monState.devices = devices;
-    monState.dataQuality = dq;
-    monState.notifications = notifications;
-
-    syncChildSelectors();
-    renderOverview();
-    renderOperationsPanel();
-    await loadSelectedChildDetail();
-    window.dispatchEvent(
-      new CustomEvent("schm-platform-refresh", {
-        detail: { children, overview, selectedChildId: monState.selectedChildId },
-      })
-    );
-    if (!document.querySelector("#panel-analytics").hidden) {
-      await loadAnalyticsData();
-    }
-  } catch (error) {
-    if (error.status === 401) {
-      signOutLocal();
-    }
+  if (refreshInFlight) {
+    refreshPending = true;
+    return refreshInFlight;
   }
+  refreshInFlight = (async () => {
+    try {
+      const statusFilter = document.querySelector("#ops-alert-status")?.value || "";
+      const alertQuery = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : "";
+      const [overview, children, alerts, devices, dq, notifications] = await Promise.all([
+        authFetch("/api/overview"),
+        authFetch("/api/children"),
+        authFetch(`/api/alerts${alertQuery}`),
+        authFetch("/api/devices"),
+        authFetch("/api/data-quality"),
+        authFetch("/api/notifications/history"),
+      ]);
+      monState.overview = overview;
+      monState.children = children;
+      monState.alerts = alerts;
+      monState.devices = devices;
+      monState.dataQuality = dq;
+      monState.notifications = notifications;
+
+      syncChildSelectors();
+      renderOverview();
+      renderOperationsPanel();
+      await loadSelectedChildDetail();
+      window.dispatchEvent(
+        new CustomEvent("schm-platform-refresh", {
+          detail: { children, overview, selectedChildId: monState.selectedChildId },
+        })
+      );
+      if (!document.querySelector("#panel-analytics").hidden) {
+        await loadAnalyticsData();
+      }
+    } catch (error) {
+      if (error.status === 401) {
+        signOutLocal();
+      }
+    } finally {
+      lastRefreshFinishedAt = Date.now();
+      refreshInFlight = null;
+      if (refreshPending) {
+        refreshPending = false;
+        schedulePlatformRefresh(500);
+      }
+    }
+  })();
+  return refreshInFlight;
 }
 
 function bindEvents() {

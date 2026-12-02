@@ -416,7 +416,8 @@
 
 .assistant-fab {
   position: fixed;
-  left: 20px;
+  right: 20px;
+  left: auto;
   bottom: 20px;
   z-index: 45;
   border-radius: 999px;

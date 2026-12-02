@@ -155,6 +155,9 @@ def _resolve_child_id(
         name = str(s["display_name"]).lower()
         if cid in q or name in q:
             return str(s["child_id"])
+    cohort_keywords = ("overview", "all children", "10 children", "how many children", "cohort", "everyone", "any fever")
+    if any(kw in q for kw in cohort_keywords):
+        return None
     if context_child_id and any(s["child_id"] == context_child_id for s in summaries):
         return context_child_id
     return None

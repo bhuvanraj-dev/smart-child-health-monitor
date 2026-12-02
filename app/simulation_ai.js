@@ -502,7 +502,11 @@ function bindSimulationAndAiControls() {
     syncPredictionChildOptions(simAiState.children);
     void refreshSimulationStatus();
     if (!document.querySelector("#panel-predictions")?.hidden) {
-      void refreshPredictions();
+      const now = Date.now();
+      if (!simAiState.lastPredFetchMs || now - simAiState.lastPredFetchMs > 4000) {
+        simAiState.lastPredFetchMs = now;
+        void refreshPredictions();
+      }
     }
   });
 
