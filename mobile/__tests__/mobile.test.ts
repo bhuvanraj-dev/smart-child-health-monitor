@@ -1,6 +1,9 @@
 import { DARK_PALETTE, LIGHT_PALETTE, resolvePalette } from "../src/theme/ThemeProvider";
 import { api } from "../src/services/api";
 import { MobileRealtimeClient } from "../src/services/ws";
+import { syncWidgetData } from "../src/services/widgetBridge";
+import * as fs from "fs";
+import * as path from "path";
 
 describe("Mobile Theme & Palette", () => {
   test("resolves system theme and explicit dark/light overrides", () => {
@@ -97,5 +100,49 @@ describe("Mobile WebSocket Client Deduplication", () => {
     expect(states).toContain("connected");
     client.disconnect();
     expect(states[states.length - 1]).toBe("offline");
+  });
+});
+
+describe("Phase 5 Native Widget Assets & Bridge", () => {
+  test("Android Glance, WorkManager, and iOS WidgetKit files exist and bridge degrades gracefully", async () => {
+    const root = path.resolve(__dirname, "..");
+    const requiredFiles = [
+      "widgets/android/ChildHealthGlanceWidget.kt",
+      "widgets/android/ChildWidgetConfigureActivity.kt",
+      "widgets/android/WidgetSyncWorker.kt",
+      "widgets/android/ChildWidgetBridgeModule.kt",
+      "widgets/android/res/xml/child_health_widget_info.xml",
+      "widgets/ios/ChildHealthWidget.swift",
+      "widgets/ios/ChildWidgetBridge.swift",
+      "widgets/ios/ChildWidgetBridge.m",
+      "plugins/withChildHealthWidgets.js",
+    ];
+    for (const rel of requiredFiles) {
+      expect(fs.existsSync(path.join(root, rel))).toBe(true);
+    }
+
+    await expect(
+      syncWidgetData(
+        [
+          {
+            child_id: "child_1",
+            display_name: "Child 1",
+            avatar_color: "#0E6B7A",
+            temperature_c: 36.8,
+            is_current: true,
+            is_stale: false,
+            is_offline: false,
+            health_status: "Normal",
+            trend: "steady",
+            device_status: "Connected",
+            last_updated: "2026-12-02T00:00:00Z",
+            data_source: "test",
+            active_alerts_count: 0,
+          },
+        ],
+        "http://localhost:8001",
+        "tok"
+      )
+    ).resolves.toBeUndefined();
   });
 });
