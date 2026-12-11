@@ -44,6 +44,23 @@ class ChildWidgetBridgeModule(
             }
         }
     }
+
+    @ReactMethod
+    fun clearWidgetPayload(promise: Promise) {
+        try {
+            WidgetStorage.clear(reactContext)
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    WidgetSyncWorker.updateAllWidgets(reactContext)
+                    promise.resolve(null)
+                } catch (e: Exception) {
+                    promise.reject("WIDGET_CLEAR_ERROR", e)
+                }
+            }
+        } catch (e: Exception) {
+            promise.reject("WIDGET_CLEAR_ERROR", e)
+        }
+    }
 }
 
 class ChildWidgetBridgePackage : ReactPackage {

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
+from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -28,7 +30,16 @@ from detector.personalized_detector import (
 
 router = APIRouter(prefix="/live", tags=["live"])
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-MODEL_PATH = Path(__file__).with_name("live_models.json")
+_live_model_env = os.getenv("LIVE_MODEL_PATH", "").strip()
+if _live_model_env:
+    _parsed_model_path = Path(_live_model_env)
+    MODEL_PATH = (
+        _parsed_model_path
+        if _parsed_model_path.is_absolute()
+        else PROJECT_ROOT / _parsed_model_path
+    )
+else:
+    MODEL_PATH = Path(__file__).with_name("live_models.json")
 
 LIVE_MIN_READINGS = int(os.getenv("LIVE_MIN_READINGS", "18"))
 LIVE_TRAIN_DAYS = int(os.getenv("LIVE_TRAIN_DAYS", "3"))
@@ -93,11 +104,12 @@ def _models() -> dict[str, dict[str, float | int]]:
 
 
 def _save_models(models: dict[str, dict[str, float | int]]) -> None:
+    MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
     MODEL_PATH.write_text(json.dumps(models, indent=2), encoding="utf-8")
 
 
 def _frame(readings: list[dict[str, Any]]) -> pd.DataFrame:
-    return pd.DataFrame(
+    df = pd.DataFrame(
         [
             {
                 **reading,
@@ -106,6 +118,9 @@ def _frame(readings: list[dict[str, Any]]) -> pd.DataFrame:
             for reading in readings
         ]
     )
+    if not df.empty and "timestamp" in df.columns:
+        df["timestamp"] = pd.to_datetime(df["timestamp"], format="ISO8601", utc=True)
+    return df
 
 
 def _training_progress(readings: list[dict[str, Any]]) -> dict[str, int | bool]:
@@ -145,12 +160,44 @@ def _model_for(
     return model
 
 
+_EVAL_CACHE_LOCK = threading.Lock()
+_EVAL_CACHE: OrderedDict[tuple[Any, ...], list[dict[str, Any]]] = OrderedDict()
+_EVAL_CACHE_MAX = 32
+
+
 def _evaluations(
     readings: list[dict[str, Any]],
     model: dict[str, float | int] | None,
 ) -> list[dict[str, Any]]:
     if not readings:
         return []
+
+    cache_key: tuple[Any, ...] | None = None
+    if len(readings) >= 50:
+        first = readings[0]
+        last = readings[-1]
+        model_sig = (
+            tuple(sorted((str(k), round(float(v), 8)) for k, v in model.items()))
+            if model is not None
+            else None
+        )
+        cache_key = (
+            str(db.DB_PATH),
+            str(first.get("child_id", "")),
+            len(readings),
+            first.get("id"),
+            last.get("id"),
+            first.get("timestamp"),
+            last.get("timestamp"),
+            float(last["temperature_c"]),
+            model_sig,
+        )
+        with _EVAL_CACHE_LOCK:
+            cached = _EVAL_CACHE.get(cache_key)
+            if cached is not None:
+                _EVAL_CACHE.move_to_end(cache_key)
+                return cached
+
     personalized = (
         evaluate_readings(_frame(readings), model, LIVE_MAX_GAP_HOURS)
         if model is not None
@@ -164,7 +211,7 @@ def _evaluations(
             for _ in readings
         ]
     )
-    return [
+    result = [
         {
             **reading,
             "fixed_state": (
@@ -174,6 +221,13 @@ def _evaluations(
         }
         for index, reading in enumerate(readings)
     ]
+    if cache_key is not None:
+        with _EVAL_CACHE_LOCK:
+            _EVAL_CACHE[cache_key] = result
+            _EVAL_CACHE.move_to_end(cache_key)
+            while len(_EVAL_CACHE) > _EVAL_CACHE_MAX:
+                _EVAL_CACHE.popitem(last=False)
+    return result
 
 
 def _transitioned(previous: str, current: str) -> bool:
@@ -297,7 +351,7 @@ def post_reading(request: LiveReadingRequest) -> dict[str, Any]:
                     payload=device,
                 )
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Sensor error reported: {request.sensor_error}",
         )
 

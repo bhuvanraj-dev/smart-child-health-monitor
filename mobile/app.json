@@ -5,6 +5,7 @@
     "version": "1.0.0",
     "scheme": "childmonitor",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
@@ -17,6 +18,11 @@
     },
     "android": {
       "package": "com.smartchildmonitor.parent",
+      "googleServicesFile": "./google-services.json",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#055878"
+      },
       "permissions": [
         "POST_NOTIFICATIONS"
       ]
@@ -24,7 +30,9 @@
     "plugins": [
       "expo-secure-store",
       "expo-notifications",
-      "./plugins/withChildHealthWidgets"
+      "./plugins/withChildHealthWidgets",
+      "expo-sharing",
+      "expo-status-bar"
     ],
     "extra": {
       "apiBaseUrl": "http://10.0.2.2:8001"

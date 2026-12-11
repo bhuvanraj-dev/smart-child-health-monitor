@@ -16,3 +16,49 @@ backend/.env
 backend/live_models.json
 .venv_verify/
 node_modules/
+
+# Local secrets and credentials
+.env
+.env.*
+!.env.example
+**/serviceAccountKey*.json
+**/firebase-adminsdk*.json
+
+# Local databases and temporary files
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+temp_fpdf.pdf
+backend/S
+
+# Expo and Node generated files
+mobile/.expo/
+mobile/node_modules/
+
+# Backup files
+*.bak
+*.before-sdk-fix.bak
+
+# Python generated files
+__pycache__/
+*.py[cod]
+.venv/
+
+# Android local configuration and generated files
+mobile/android/local.properties
+mobile/android/.gradle/
+mobile/android/.idea/
+mobile/android/.kotlin/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/app/debug.keystore
+
+# Android local configuration and generated files
+mobile/android/local.properties
+mobile/android/.gradle/
+mobile/android/.idea/
+mobile/android/.kotlin/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/app/debug.keystore

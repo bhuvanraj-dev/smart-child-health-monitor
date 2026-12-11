@@ -74,6 +74,19 @@ const withChildHealthWidgets = (config) => {
     }
 
     app.activity = app.activity || [];
+    const mainAct = app.activity.find((a) => a.$["android:name"] === ".MainActivity");
+    if (mainAct) {
+      mainAct["intent-filter"] = mainAct["intent-filter"] || [];
+      const hasOpenAlerts = mainAct["intent-filter"].some((f) =>
+        (f.action || []).some((act) => act.$?.["android:name"] === "OPEN_ALERTS")
+      );
+      if (!hasOpenAlerts) {
+        mainAct["intent-filter"].push({
+          action: [{ $: { "android:name": "OPEN_ALERTS" } }],
+          category: [{ $: { "android:name": "android.intent.category.DEFAULT" } }],
+        });
+      }
+    }
     const configAct = "com.smartchildmonitor.parent.widget.ChildWidgetConfigureActivity";
     if (!app.activity.some((a) => a.$["android:name"] === configAct)) {
       app.activity.push({

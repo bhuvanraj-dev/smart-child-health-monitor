@@ -15,7 +15,11 @@ from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, ValidationError
 
 from backend import db
-from backend.security import get_user_from_token
+from backend.security import (
+    get_user_from_token,
+    has_cohort_access,
+    is_authorized_for_child_identity,
+)
 
 
 router = APIRouter(tags=["realtime"])
@@ -44,6 +48,13 @@ class RealtimeManager:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._sequence = 0
         self._recent_event_keys: deque[str] = deque(maxlen=512)
+
+    def reset(self) -> None:
+        """Reset transient WebSocket clients and deduplication keys for a fresh lifecycle."""
+        self._clients.clear()
+        self._loop = None
+        self._sequence = 0
+        self._recent_event_keys.clear()
 
     def _next_envelope(
         self,
@@ -88,7 +99,9 @@ class RealtimeManager:
                     "user_id": client.user_id,
                     "role": client.role,
                     "authorized_children": (
-                        None if client.role == "admin" else db.list_user_child_ids(client.user_id)
+                        None
+                        if has_cohort_access(client.role)
+                        else db.list_user_child_ids(client.user_id)
                     ),
                 },
             ),
@@ -101,9 +114,7 @@ class RealtimeManager:
     def _is_authorized_for_child(self, client: ConnectedClient, child_id: str | None) -> bool:
         if child_id is None:
             return True
-        if client.role == "admin":
-            return True
-        return db.is_parent_linked(client.user_id, child_id)
+        return is_authorized_for_child_identity(client.user_id, client.role, child_id)
 
     def _matches_subscription(self, client: ConnectedClient, child_id: str | None) -> bool:
         if child_id is None or client.subscribed_children is None:
@@ -240,7 +251,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     allowed: set[str] = set()
                     denied: list[str] = []
                     for cid in message.child_ids:
-                        if client.role == "admin" or db.is_parent_linked(client.user_id, cid):
+                        if is_authorized_for_child_identity(client.user_id, client.role, cid):
                             allowed.add(cid)
                         else:
                             denied.append(cid)

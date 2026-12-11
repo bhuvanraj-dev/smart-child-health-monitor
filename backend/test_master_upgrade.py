@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -226,3 +227,321 @@ def test_multilingual_assistant_uses_actual_db_and_prediction_values(master_clie
     assert widget["total_children"] == 10
     assert widget["highest_temp_child"] is not None
     assert widget["highest_risk_child"] is not None
+
+
+
+def test_notification_settings_toggle_and_cooldown_override(
+    master_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEMO_AUTH_ENABLED", "1")
+    auth = master_client.post(
+        "/auth/demo-login",
+        json={"email": "notif_ctrl@example.com", "password": "secret"},
+    ).json()
+    headers = {"Authorization": f"Bearer {auth['access_token']}"}
+
+    # Unauthenticated access rejected
+    assert master_client.get("/api/notifications/settings").status_code == 401
+    assert master_client.post("/api/notifications/demo", json={}).status_code == 401
+
+    initial = master_client.get("/api/notifications/settings", headers=headers).json()
+    assert initial["auto_notifications_enabled"] is True
+
+    updated = master_client.post(
+        "/api/notifications/settings",
+        json={"auto_notifications_enabled": False, "cooldown_minutes": 45},
+        headers=headers,
+    ).json()
+    assert updated["auto_notifications_enabled"] is False
+    assert updated["cooldown_minutes"] == 45
+
+    health = master_client.get("/health").json()
+    assert health["auto_notifications_enabled"] is False
+    assert health["cooldown_minutes"] == 45
+
+    # Simulation alerts still trigger and persist in DB, while automatic FCM dispatch is paused
+    master_client.post("/api/simulation/jump", json={"target": "first_fever"}, headers=headers)
+    step = master_client.post("/api/simulation/step", json={"steps": 4}, headers=headers).json()
+    assert step["last_step"]["stepped"] is True
+
+    history = master_client.get("/api/notifications/history", headers=headers).json()
+    assert any(item["status"] == "auto_disabled" for item in history)
+
+
+def test_demo_notification_endpoint_validates_tokens_and_masks_secret(
+    master_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from backend import fcm
+
+    monkeypatch.setenv("DEMO_AUTH_ENABLED", "1")
+    auth = master_client.post(
+        "/auth/demo-login",
+        json={"email": "demo_push_parent@example.com", "password": "secret"},
+    ).json()
+    headers = {"Authorization": f"Bearer {auth['access_token']}"}
+
+    # Without registered devices -> honest failure
+    empty_res = master_client.post("/api/notifications/demo", json={}, headers=headers).json()
+    assert empty_res["sent"] is False
+    assert empty_res["total_tokens"] == 0
+
+    raw_token = "fcm-real-secret-token-998877"
+    master_client.post(
+        "/api/notifications/tokens",
+        json={"token": raw_token, "platform": "android", "device_label": "Pixel Test"},
+        headers=headers,
+    )
+
+    sent_payloads: list[dict] = []
+
+    def fake_send_push(token: str, title: str, body: str, data: dict) -> str:
+        sent_payloads.append({"token": token, "title": title, "body": body, "data": data})
+        return "projects/demo/messages/msg-101"
+
+    monkeypatch.setattr(fcm, "push_status", lambda: (True, None))
+    monkeypatch.setattr(fcm, "send_push", fake_send_push)
+
+    ok_res = master_client.post(
+        "/api/notifications/demo",
+        json={
+            "title": "Smart Child Health Monitor",
+            "body": "Demo push test.",
+            "child_id": "child_2",
+        },
+        headers=headers,
+    ).json()
+    assert ok_res["sent"] is True
+    assert ok_res["sent_count"] == 1
+    assert ok_res["deliveries"][0]["token_hint"] == "...998877"
+    assert raw_token not in str(ok_res)
+    assert len(sent_payloads) == 1
+    assert sent_payloads[0]["data"]["type"] == "demo_notification"
+    assert sent_payloads[0]["data"]["child_id"] == "child_2"
+
+    # Default demo notification body matches dashboard UX expectation
+    default_res = master_client.post("/api/notifications/demo", json={}, headers=headers).json()
+    assert default_res["sent"] is True
+    assert sent_payloads[-1]["body"] == "Demo notification received successfully. Your mobile alert connection is active."
+
+    dash_html = master_client.get("/dashboard.html").text
+    assert 'id="nav-drawer-toggle"' in dash_html
+    assert 'id="nav-drawer"' in dash_html
+    assert "Send Demo Notification to Mobile" in dash_html
+    assert 'id="sim-stop-btn"' in dash_html
+    assert 'id="pred-loading"' in dash_html
+    assert 'id="an-range-presets"' in dash_html
+
+
+def test_simulation_stop_step_conflict_analytics_continuity_and_multi_alert_pdf(
+    master_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEMO_AUTH_ENABLED", "1")
+    auth = master_client.post(
+        "/auth/demo-login",
+        json={"email": "ops_fix_parent@example.com", "password": "secret"},
+    ).json()
+    headers = {"Authorization": f"Bearer {auth['access_token']}"}
+
+    # Start -> conflict on Step +1 while actively running -> Pause -> Step +1 -> Stop -> Reset
+    started = master_client.post("/api/simulation/start", headers=headers).json()
+    assert started["running"] is True
+    assert started["paused"] is False
+
+    conflict = master_client.post("/api/simulation/step", json={"steps": 1}, headers=headers)
+    assert conflict.status_code == 409
+
+    paused = master_client.post("/api/simulation/pause", headers=headers).json()
+    assert paused["running"] is True
+    assert paused["paused"] is True
+
+    stepped = master_client.post("/api/simulation/step", json={"steps": 1}, headers=headers)
+    assert stepped.status_code == 200
+
+    stopped = master_client.post("/api/simulation/stop", headers=headers).json()
+    assert stopped["running"] is False
+    assert stopped["paused"] is False
+
+    reset = master_client.post("/api/simulation/reset", headers=headers).json()
+    assert reset["running"] is False
+    assert reset["cursor"] == 0
+    assert reset["ticks_processed"] == 0
+
+    # Seed multi-day readings with a gap and multiple alerts to verify honest analytics gaps & multi-alert PDF rendering
+    for ts, temp in [
+        ("2026-12-01T10:00:00+00:00", 36.8),
+        ("2026-12-04T10:00:00+00:00", 38.6),
+        ("2026-12-04T11:00:00+00:00", 39.1),
+    ]:
+        db.save_live_reading(
+            child_id="child_1",
+            timestamp=ts,
+            temperature_c=temp,
+            source="thermometer_manual",
+            note="manual analytics gap test",
+        )
+    for idx, ts in enumerate(
+        ["2026-12-04T10:00:00+00:00", "2026-12-04T11:00:00+00:00", "2026-12-04T12:00:00+00:00"],
+        start=1,
+    ):
+        db.save_alert(
+            child_id="child_1",
+            level="Fever",
+            temperature=38.5 + idx * 0.1,
+            message="Fever alert test. This is not a medical diagnosis.",
+            timestamp=ts,
+            data_source="thermometer_manual",
+        )
+
+    # Analytics continuity fills missing calendar days (Dec 2, Dec 3) with null temps rather than skipping them
+    daily_window = master_client.get(
+        "/api/analytics",
+        params={
+            "child_id": "child_1",
+            "period": "daily",
+            "start_date": "2026-12-01T00:00:00Z",
+            "end_date": "2026-12-04T23:59:59Z",
+        },
+        headers=headers,
+    )
+    assert daily_window.status_code == 200
+    body = daily_window.json()
+    assert body["missing_buckets"] == 2
+    assert [t["bucket"] for t in body["trends"]] == [
+        "2026-12-01",
+        "2026-12-02",
+        "2026-12-03",
+        "2026-12-04",
+    ]
+    assert body["trends"][1]["avg_temp"] is None
+
+    daily_all = master_client.get(
+        "/api/analytics", params={"child_id": "child_1", "period": "daily"}, headers=headers
+    )
+    assert daily_all.status_code == 200
+    assert daily_all.json()["missing_buckets"] >= 2
+
+    hourly_24 = master_client.get(
+        "/api/analytics",
+        params={"child_id": "child_1", "period": "hourly", "range_preset": "24h"},
+        headers=headers,
+    )
+    assert hourly_24.status_code == 200
+    assert hourly_24.json()["total_readings"] >= 2
+    assert hourly_24.json()["missing_buckets"] == 0
+    assert len(hourly_24.json()["trends"]) >= 1
+
+    weekly_7d = master_client.get(
+        "/api/analytics",
+        params={"child_id": "child_1", "period": "daily", "range_preset": "7d"},
+        headers=headers,
+    )
+    assert weekly_7d.status_code == 200
+    assert weekly_7d.json()["missing_buckets"] == 0
+
+    # Swapped dates rejected cleanly
+    assert (
+        master_client.get(
+            "/api/analytics",
+            params={"child_id": "child_1", "start_date": "2026-12-05T00:00:00Z", "end_date": "2026-12-01T00:00:00Z"},
+            headers=headers,
+        ).status_code
+        == 422
+    )
+
+    # PDF with 3 alerts renders cleanly (no fpdf2 FPDFException crash)
+    pdf_resp = master_client.get("/api/reports/child/child_1/pdf", headers=headers)
+    assert pdf_resp.status_code == 200
+    assert pdf_resp.headers["content-type"] == "application/pdf"
+    assert pdf_resp.content.startswith(b"%PDF-")
+
+    # Empty date range returns explicit 422 instead of empty PDF
+    empty_pdf = master_client.get(
+        "/api/reports/child/child_1/pdf",
+        params={"start_date": "2020-01-01T00:00:00Z", "end_date": "2020-01-02T00:00:00Z"},
+        headers=headers,
+    )
+    assert empty_pdf.status_code == 422
+
+
+def test_clinical_and_parent_demo_login_plus_non_zero_horizon_predictions(master_client, monkeypatch):
+    monkeypatch.setenv("DEMO_AUTH_ENABLED", "1")
+    clinic_auth = master_client.post(
+        "/auth/demo-login",
+        json={"email": "clinic_tester@example.com", "password": "x", "role": "clinician"},
+    )
+    assert clinic_auth.status_code == 200
+    clinic_body = clinic_auth.json()
+    assert clinic_body["user"]["role"] == "clinician"
+    headers = {"Authorization": f"Bearer {clinic_body['access_token']}"}
+    assert master_client.get("/api/overview", headers=headers).status_code == 200
+
+    # Jump to fever window and step enough ticks to evaluate realistic multi-horizon risks
+    master_client.post("/api/simulation/jump", json={"target": "first_fever"}, headers=headers)
+    master_client.post("/api/simulation/step", json={"steps": 12}, headers=headers)
+    pred = master_client.get("/api/predictions", params={"horizon_hours": 12}, headers=headers)
+    assert pred.status_code == 200
+    children = pred.json()["children"]
+    assert len(children) == 10
+    assert any((c.get("horizons", {}).get("6h", {}).get("risk_percent") or 0) > 0 for c in children)
+    assert any((c.get("horizons", {}).get("12h", {}).get("risk_percent") or 0) > 0 for c in children)
+    assert any((c.get("horizons", {}).get("24h", {}).get("risk_percent") or 0) > 0 for c in children)
+
+    html = (Path(__file__).resolve().parent.parent / "app" / "dashboard.html").read_text(encoding="utf-8")
+    assert 'id="report-preview-modal"' in html
+    assert 'id="auth-role"' in html
+    assert 'id="rt-ingest-btn"' not in html
+
+
+def test_notification_settings_update_broadcasts_ws_event(master_client, monkeypatch):
+    monkeypatch.setenv("DEMO_AUTH_ENABLED", "1")
+    auth = master_client.post(
+        "/auth/demo-login",
+        json={"email": "ws_settings_sync@example.com", "password": "secret"},
+    ).json()
+    headers = {"Authorization": f"Bearer {auth['access_token']}"}
+
+    with master_client.websocket_connect(f"/ws?token={auth['access_token']}") as ws:
+        ready = ws.receive_json()
+        assert ready["type"] == "connection.ready"
+
+        upd = master_client.post(
+            "/api/notifications/settings",
+            json={"auto_notifications_enabled": False, "cooldown_minutes": 45},
+            headers=headers,
+        )
+        assert upd.status_code == 200
+        assert upd.json()["auto_notifications_enabled"] is False
+        assert upd.json()["cooldown_minutes"] == 45
+
+        ev = ws.receive_json()
+        assert ev["type"] == "notification_settings.updated"
+        assert ev["payload"]["auto_notifications_enabled"] is False
+        assert ev["payload"]["cooldown_minutes"] == 45
+
+
+def test_db_wal_mode_indexes_and_batch_demo_linking(master_client, monkeypatch):
+    monkeypatch.setenv("DEMO_AUTH_ENABLED", "1")
+    with db._connect() as conn:
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+        assert str(mode).lower() == "wal"
+        indexes = {
+            row["name"]
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()
+        }
+    assert "idx_live_readings_child_ts_id" in indexes
+    assert "idx_alerts_child_id_desc" in indexes
+    assert "idx_live_alerts_child_id_desc" in indexes
+    assert "idx_devices_child_id" in indexes
+
+    auth = master_client.post(
+        "/auth/demo-login",
+        json={"email": "wal_demo_parent@example.com", "password": "secret", "role": "parent"},
+    )
+    assert auth.status_code == 200
+    headers = {"Authorization": f"Bearer {auth.json()['access_token']}"}
+    children = master_client.get("/api/children", headers=headers)
+    assert children.status_code == 200
+    assert len(children.json()) == 10

@@ -421,3 +421,89 @@ def test_websocket_auth_authorization_validation_and_broadcasts(phase1_client):
         ws_b.send_json({"action": "ping"})
         ws_b_msg = ws_b.receive_json()
         assert ws_b_msg["type"] == "pong"
+
+
+def test_websocket_role_authorization_for_parent_clinician_admin_and_invalid_tokens(phase1_client):
+    import jwt as pyjwt
+    from backend import security
+
+    parent = _register(phase1_client, "ws_parent@example.com", "WS Parent", ["child_p1"])
+
+    clinician_user = db.create_user(
+        email="ws_clinician@example.com",
+        full_name="WS Clinician",
+        password_hash=security.hash_password("ClinicianPass123!"),
+        role="clinician",
+    )
+    clinician_token = security.create_access_token(clinician_user)
+
+    admin_user = db.create_user(
+        email="ws_admin@example.com",
+        full_name="WS Admin",
+        password_hash=security.hash_password("AdminPass123!"),
+        role="admin",
+    )
+    admin_token = security.create_access_token(admin_user)
+
+    # Reject invalid and expired tokens cleanly
+    with pytest.raises(Exception):
+        with phase1_client.websocket_connect("/ws?token=invalid.jwt.token"):
+            pass
+
+    expired_token = pyjwt.encode(
+        {
+            "sub": str(clinician_user["id"]),
+            "email": clinician_user["email"],
+            "role": "clinician",
+            "type": "access",
+            "iat": datetime.now(timezone.utc) - timedelta(hours=2),
+            "exp": datetime.now(timezone.utc) - timedelta(hours=1),
+        },
+        security._jwt_secret(),
+        algorithm=security.JWT_ALGORITHM,
+    )
+    with pytest.raises(Exception):
+        with phase1_client.websocket_connect(f"/ws?token={expired_token}"):
+            pass
+
+    with (
+        phase1_client.websocket_connect(f"/ws?token={parent['access_token']}") as ws_parent,
+        phase1_client.websocket_connect(f"/ws?token={clinician_token}") as ws_clinician,
+        phase1_client.websocket_connect(f"/ws?token={admin_token}") as ws_admin,
+    ):
+        ready_parent = ws_parent.receive_json()
+        ready_clinician = ws_clinician.receive_json()
+        ready_admin = ws_admin.receive_json()
+        assert ready_parent["payload"]["authorized_children"] == ["child_p1"]
+        assert ready_clinician["payload"]["authorized_children"] is None
+        assert ready_admin["payload"]["authorized_children"] is None
+
+        # Parent cannot subscribe to unlinked child_unlinked; clinician & admin can
+        ws_parent.send_json({"action": "subscribe", "child_ids": ["child_unlinked"]})
+        assert ws_parent.receive_json()["type"] == "error"
+        assert ws_parent.receive_json()["payload"]["child_ids"] == []
+        ws_parent.send_json({"action": "subscribe", "child_ids": []})
+        assert ws_parent.receive_json()["type"] == "subscription.updated"
+
+        ws_clinician.send_json({"action": "subscribe", "child_ids": ["child_unlinked"]})
+        assert ws_clinician.receive_json()["payload"]["child_ids"] == ["child_unlinked"]
+
+        ws_admin.send_json({"action": "subscribe", "child_ids": ["child_unlinked"]})
+        assert ws_admin.receive_json()["payload"]["child_ids"] == ["child_unlinked"]
+
+        # Broadcast for child_unlinked reaches clinician & admin, NEVER unlinked parent
+        resp = phase1_client.post(
+            "/live/readings",
+            json={
+                "child_id": "child_unlinked",
+                "temperature_c": 37.2,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "source": "test",
+            },
+        )
+        assert resp.status_code == 201
+        assert ws_clinician.receive_json()["child_id"] == "child_unlinked"
+        assert ws_admin.receive_json()["child_id"] == "child_unlinked"
+
+        ws_parent.send_json({"action": "ping"})
+        assert ws_parent.receive_json()["type"] == "pong"

@@ -8,4 +8,7 @@ backend/serviceAccountKey.json
 serviceAccountKey*.json
 firebase-adminsdk.json
 *.db
+*.db-journal
 data/plots/
+mobile/
+node_modules/

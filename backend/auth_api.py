@@ -6,7 +6,7 @@ import hashlib
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
@@ -18,6 +18,12 @@ from backend.security import (
     decode_token,
     get_current_user,
     hash_password,
+    is_demo_auth_enabled,
+    is_reset_token_exposure_enabled,
+    rate_limit_login,
+    rate_limit_password_reset_confirm,
+    rate_limit_password_reset_request,
+    rate_limit_refresh,
     sanitize_user,
     verify_password,
 )
@@ -80,13 +86,10 @@ class PasswordResetConfirmRequest(BaseModel):
         return _validate_email(value)
 
 
-def is_demo_auth_enabled() -> bool:
-    return os.getenv("DEMO_AUTH_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
-
-
 class DemoLoginRequest(BaseModel):
     email: str = Field(min_length=5, max_length=120)
     password: str = Field(min_length=1, max_length=128)
+    role: Literal["parent", "clinician"] = "parent"
 
     @field_validator("email")
     @classmethod
@@ -138,7 +141,7 @@ def register_parent(payload: RegisterRequest) -> dict[str, Any]:
     return _auth_response(user)
 
 
-@router.post("/login")
+@router.post("/login", dependencies=[Depends(rate_limit_login)])
 def login(payload: LoginRequest) -> dict[str, Any]:
     user = db.get_user_by_email(payload.email)
     if user is None or not verify_password(payload.password, user["password_hash"]):
@@ -163,29 +166,25 @@ def demo_login(payload: DemoLoginRequest) -> dict[str, Any]:
         )
     user = db.get_user_by_email(payload.email)
     if user is None:
-        local_name = payload.email.split("@", 1)[0].replace(".", " ").title() or "Demo Parent"
+        role_label = "Clinician" if payload.role == "clinician" else "Parent"
+        local_name = payload.email.split("@", 1)[0].replace(".", " ").title() or f"Demo {role_label}"
         user = db.create_user(
             email=payload.email,
             full_name=f"{local_name} (Demo)",
             password_hash=hash_password(payload.password),
-            role="parent",
+            role=payload.role,
         )
-    for index in range(1, 11):
-        child_id = f"child_{index}"
-        db.upsert_child_profile(
-            child_id=child_id,
-            display_name=f"Child {index}",
-            is_simulated=True,
-        )
-        db.link_parent_child(
-            parent_id=int(user["id"]),
-            child_id=child_id,
-            relationship="demo_guardian",
-        )
+    elif user.get("role") in {"parent", "clinician"} and user.get("role") != payload.role:
+        user = db.update_user_role(int(user["id"]), payload.role) or user
+    db.ensure_demo_children_linked(
+        parent_id=int(user["id"]),
+        count=10,
+        relationship="demo_guardian",
+    )
     return _auth_response(user, demo_mode=True)
 
 
-@router.post("/refresh")
+@router.post("/refresh", dependencies=[Depends(rate_limit_refresh)])
 def refresh_tokens(payload: RefreshRequest) -> dict[str, Any]:
     decoded = decode_token(payload.refresh_token, expected_type="refresh")
     user_id = int(decoded["sub"])
@@ -204,7 +203,10 @@ def logout(_: dict[str, Any] = Depends(get_current_user)) -> dict[str, bool]:
     return {"logged_out": True}
 
 
-@router.post("/password-reset/request")
+@router.post(
+    "/password-reset/request",
+    dependencies=[Depends(rate_limit_password_reset_request)],
+)
 def request_password_reset(payload: PasswordResetRequest) -> dict[str, Any]:
     user = db.get_user_by_email(payload.email)
     response: dict[str, Any] = {
@@ -219,14 +221,17 @@ def request_password_reset(payload: PasswordResetRequest) -> dict[str, Any]:
     expires_at = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
     db.set_password_reset_token(int(user["id"]), token_hash, expires_at)
 
-    # In development/test environments without an external SMTP relay, expose token only when EXPOSE_RESET_TOKEN=1.
-    if os.getenv("EXPOSE_RESET_TOKEN", "0") == "1":
+    # In development/test environments without an external SMTP relay, expose token only when EXPOSE_RESET_TOKEN=1 (blocked in production).
+    if is_reset_token_exposure_enabled():
         response["reset_token"] = raw_token
         response["expires_at"] = expires_at
     return response
 
 
-@router.post("/password-reset/confirm")
+@router.post(
+    "/password-reset/confirm",
+    dependencies=[Depends(rate_limit_password_reset_confirm)],
+)
 def confirm_password_reset(payload: PasswordResetConfirmRequest) -> dict[str, bool]:
     user = db.get_user_by_email(payload.email)
     if user is None or not user.get("reset_token_hash") or not user.get("reset_expires_at"):

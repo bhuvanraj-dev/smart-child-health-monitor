@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import math
+import re
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -61,6 +63,7 @@ LIMITATIONS = (
 )
 
 router = APIRouter(prefix="/api/predictions", tags=["predictions"])
+_SIM_SLOT_RE = re.compile(r"sim_slot=([^;\s]+)")
 
 
 def _sigmoid(x: np.ndarray) -> np.ndarray:
@@ -198,8 +201,11 @@ class TrainedHorizons:
     historical_episodes: dict[str, dict[str, Any]]
 
 
+_COHORT_LOCK = threading.Lock()
+
+
 @lru_cache(maxsize=1)
-def _load_and_train_cohort_models() -> TrainedHorizons:
+def _load_and_train_cohort_models_cached() -> TrainedHorizons:
     if not CHILDREN_CSV.is_file() or not MODELS_JSON.is_file():
         return TrainedHorizons(
             models={},
@@ -360,6 +366,11 @@ def _load_and_train_cohort_models() -> TrainedHorizons:
     )
 
 
+def _load_and_train_cohort_models() -> TrainedHorizons:
+    with _COHORT_LOCK:
+        return _load_and_train_cohort_models_cached()
+
+
 def _risk_category(prob: float) -> str:
     if prob >= 0.65:
         return "High"
@@ -387,7 +398,8 @@ def predict_for_child(
 ) -> dict[str, Any]:
     bundle = _load_and_train_cohort_models()
     profile = db.get_child_profile(child_id) or {"child_id": child_id, "display_name": child_id}
-    readings = db.list_live_readings(child_id)
+    total_readings = db.count_live_readings(child_id)
+    readings = db.list_live_readings_tail(child_id, limit=25) if total_readings else []
     live_models = live._models()
     model = live_models.get(child_id)
     if model is None and MODELS_JSON.is_file():
@@ -400,7 +412,7 @@ def predict_for_child(
     )
     alerts = db.list_alerts(child_id=child_id, limit=50)
 
-    if len(readings) < 6 or model is None or not bundle.models:
+    if total_readings < 6 or len(readings) < 6 or model is None or not bundle.models:
         latest = readings[-1] if readings else None
         return {
             "child_id": child_id,
@@ -408,7 +420,7 @@ def predict_for_child(
             "status": "insufficient_data",
             "reason": (
                 "Insufficient sequential readings or personal baseline for forecasting "
-                f"(have {len(readings)} readings; need at least 6 readings and a fitted baseline)."
+                f"(have {total_readings} readings; need at least 6 readings and a fitted baseline)."
             ),
             "current_temperature_c": float(latest["temperature_c"]) if latest else None,
             "current_trend": "unknown",
@@ -440,12 +452,26 @@ def predict_for_child(
 
     recent = evaluated[-24:]
     ts_list = [datetime.fromisoformat(r["timestamp"]) for r in recent]
+    circadian_ts = []
+    for r in recent:
+        match = _SIM_SLOT_RE.search(str(r.get("note") or ""))
+        if match:
+            try:
+                circadian_ts.append(datetime.fromisoformat(match.group(1)))
+                continue
+            except ValueError:
+                pass
+        circadian_ts.append(datetime.fromisoformat(r["timestamp"]))
     temps = np.array([float(r["temperature_c"]) for r in recent], dtype=float)
-    expected = np.array([float(r["expected_temp"]) for r in recent], dtype=float)
+    expected = np.array([_expected_at(model, c_ts) for c_ts in circadian_ts], dtype=float)
     residual_sd = float(model["residual_sd"])
 
     span_hours = max(0.5, (ts_list[-1] - ts_list[0]).total_seconds() / 3600.0)
-    prior_rate = len(alerts) / max(1.0, span_hours / 24.0)
+    prior_rate = (
+        round(float(hist_summary["count"]) / 23.0, 4)
+        if hist_summary.get("count")
+        else min(0.5, len(alerts) / max(7.0, span_hours / 24.0))
+    )
 
     feat = _extract_causal_features(
         ts_list,
@@ -466,11 +492,11 @@ def predict_for_child(
             + hm["traj_coef"][1] * feat[0]
             + hm["traj_coef"][2] * feat[3]
         )
-        future_ts = ts_list[-1] + timedelta(hours=h)
-        future_base = _expected_at(model, future_ts)
+        future_circadian_ts = circadian_ts[-1] + timedelta(hours=h)
+        future_base = _expected_at(model, future_circadian_ts)
         pred_temp = round(float(np.clip(future_base + pred_dev, 35.0, 41.5)), 2)
         band = round(1.64 * float(hm["rmse_c"]), 2)
-        supported = len(readings) >= (6 if h == 6 else 10 if h == 12 else 16)
+        supported = total_readings >= (6 if h == 6 else 10 if h == 12 else 16)
         horizons_out[f"{h}h"] = {
             "horizon_hours": h,
             "supported": supported,
@@ -481,7 +507,7 @@ def predict_for_child(
             "predicted_range_c": [round(pred_temp - band, 2), round(pred_temp + band, 2)],
             "uncertainty_c": band,
             "confidence": (
-                "moderate" if len(readings) >= 18 else "low"
+                "moderate" if total_readings >= 18 else "low"
             )
             if supported
             else "insufficient",
@@ -523,7 +549,8 @@ def predict_for_child(
         weight = min(1.0, step_h / ref_h)
         interp_dev = (1.0 - weight) * feat[0] + weight * ref_dev
         f_ts = ts_list[-1] + timedelta(hours=step_h)
-        f_base = _expected_at(model, f_ts)
+        f_circadian = circadian_ts[-1] + timedelta(hours=step_h)
+        f_base = _expected_at(model, f_circadian)
         f_temp = round(float(np.clip(f_base + interp_dev, 35.0, 41.5)), 2)
         f_band = round(1.64 * float(ref_hm["rmse_c"]) * math.sqrt(step_h / ref_h), 2)
         trajectory.append(
@@ -543,7 +570,7 @@ def predict_for_child(
         "status": "ok" if selected["supported"] else "partial_data",
         "experimental": True,
         "current_temperature_c": round(current_temp, 2),
-        "expected_baseline_c": round(float(latest["expected_temp"]), 2),
+        "expected_baseline_c": round(float(expected[-1]), 2),
         "current_trend": current_trend,
         "threshold_state": str(latest["personalized_state"]),
         "fixed_threshold_state": str(latest["fixed_state"]),

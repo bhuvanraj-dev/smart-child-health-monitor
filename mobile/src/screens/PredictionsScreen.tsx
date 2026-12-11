@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { TemperatureChart } from "../components/TemperatureChart";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
-import { useTheme } from "../theme/ThemeProvider";
+import { cardShadowStyle, useTheme } from "../theme/ThemeProvider";
 import { CohortPredictionsResponse } from "../types/health";
 
 export const PredictionsScreen: React.FC = () => {
@@ -11,15 +11,20 @@ export const PredictionsScreen: React.FC = () => {
   const { selectedChildId, setSelectedChildId } = useAuth();
   const [horizon, setHorizon] = useState<6 | 12 | 24>(12);
   const [cohort, setCohort] = useState<CohortPredictionsResponse | null>(null);
+  const [loadingPred, setLoadingPred] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const shadow = cardShadowStyle(palette);
 
   const load = async (targetHorizon: 6 | 12 | 24 = horizon) => {
     setError(null);
+    setLoadingPred(true);
     try {
       const res = await api.getPredictions(targetHorizon);
       setCohort(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load predictions.");
+    } finally {
+      setLoadingPred(false);
     }
   };
 
@@ -75,11 +80,19 @@ export const PredictionsScreen: React.FC = () => {
         })}
       </View>
 
-      {error && <Text style={{ color: palette.fever }}>{error}</Text>}
+      {loadingPred && <ActivityIndicator size="small" color={palette.primary} />}
+      {error && (
+        <View style={[styles.notice, { backgroundColor: palette.feverTint, borderColor: palette.fever }]}>
+          <Text style={{ color: palette.fever, fontWeight: "700" }}>{error}</Text>
+          <TouchableOpacity onPress={() => void load(horizon)} style={{ marginTop: 4 }}>
+            <Text style={{ color: palette.primary, fontWeight: "800" }}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {active && (
         <>
-          <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+          <View style={[styles.card, shadow, { backgroundColor: palette.surface, borderColor: palette.border }]}>
             <Text style={[styles.cardTitle, { color: palette.heading }]}>
               {active.display_name} ({active.child_id})
             </Text>

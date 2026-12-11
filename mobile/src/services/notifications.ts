@@ -6,6 +6,8 @@ import { api } from "./api";
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
     shouldPlaySound: true,
     shouldSetBadge: true,
   }),
@@ -83,6 +85,14 @@ export function attachNotificationListeners(
   const responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
     const data = (response.notification.request.content.data || {}) as NotificationTapPayload;
     onNotificationTap(data);
+  });
+
+  // Handle cold launch from tapping a notification when the app was terminated.
+  void Notifications.getLastNotificationResponseAsync().then((lastResponse) => {
+    if (lastResponse) {
+      const data = (lastResponse.notification.request.content.data || {}) as NotificationTapPayload;
+      onNotificationTap(data);
+    }
   });
 
   const tokenSub = Notifications.addPushTokenListener(async (newToken) => {

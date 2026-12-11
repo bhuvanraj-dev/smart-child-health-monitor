@@ -12,13 +12,18 @@ import {
   CohortPredictionsResponse,
   DeviceRecord,
   NotificationLogRecord,
+  NotificationSettingsRecord,
+  DemoNotificationResponse,
   SimulationStatus,
+  UserProfile,
   WidgetSummaryPayload,
 } from "../types/health";
 
 const ACCESS_KEY = "schm_access_token";
 const REFRESH_KEY = "schm_refresh_token";
+const USER_KEY = "schm_user_profile";
 const API_URL_OVERRIDE_KEY = "schm_api_url";
+export const DEFAULT_API_TIMEOUT_MS = 15_000;
 
 export function getDefaultApiBaseUrl(): string {
   const envUrl = process.env.EXPO_PUBLIC_API_URL;
@@ -30,22 +35,46 @@ export function getDefaultApiBaseUrl(): string {
   return "http://localhost:8001";
 }
 
+export type ApiErrorCode = "http" | "timeout" | "network";
+
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code: ApiErrorCode;
+  constructor(message: string, status: number, code: ApiErrorCode = "http") {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
+export function isAuthRejectionError(error: unknown): boolean {
+  return (
+    error instanceof ApiError
+    && error.code === "http"
+    && (error.status === 401 || error.status === 403)
+  );
+}
+
+type RefreshOutcome = "ok" | "invalid" | "transient";
+
 class ApiClient {
   private baseUrl: string = getDefaultApiBaseUrl();
+  private timeoutMs: number = DEFAULT_API_TIMEOUT_MS;
   private accessToken: string | null = null;
   private refreshToken: string | null = null;
   private onUnauthorized: (() => void) | null = null;
+  private refreshInFlight: Promise<RefreshOutcome> | null = null;
 
   setUnauthorizedHandler(handler: (() => void) | null) {
     this.onUnauthorized = handler;
+  }
+
+  getRequestTimeoutMs(): number {
+    return this.timeoutMs;
+  }
+
+  setRequestTimeoutMs(ms: number) {
+    this.timeoutMs = Math.max(100, Math.round(ms));
   }
 
   getBaseUrl(): string {
@@ -62,25 +91,50 @@ class ApiClient {
     await SecureStore.setItemAsync(API_URL_OVERRIDE_KEY, cleaned);
   }
 
-  async loadSession(): Promise<{ accessToken: string | null; refreshToken: string | null }> {
-    const [savedUrl, access, refresh] = await Promise.all([
+  async loadSession(): Promise<{
+    accessToken: string | null;
+    refreshToken: string | null;
+    cachedUser: UserProfile | null;
+  }> {
+    const [savedUrl, access, refresh, rawUser] = await Promise.all([
       SecureStore.getItemAsync(API_URL_OVERRIDE_KEY),
       SecureStore.getItemAsync(ACCESS_KEY),
       SecureStore.getItemAsync(REFRESH_KEY),
+      SecureStore.getItemAsync(USER_KEY),
     ]);
     if (savedUrl) this.baseUrl = savedUrl;
     this.accessToken = access;
     this.refreshToken = refresh;
-    return { accessToken: access, refreshToken: refresh };
+    let cachedUser: UserProfile | null = null;
+    if (rawUser) {
+      try {
+        cachedUser = JSON.parse(rawUser) as UserProfile;
+      } catch {
+        cachedUser = null;
+      }
+    }
+    return { accessToken: access, refreshToken: refresh, cachedUser };
   }
 
-  async saveTokens(access: string, refresh: string): Promise<void> {
+  async saveTokens(access: string, refresh: string, user?: UserProfile | null): Promise<void> {
     this.accessToken = access;
     this.refreshToken = refresh;
-    await Promise.all([
+    const ops: Array<Promise<void>> = [
       SecureStore.setItemAsync(ACCESS_KEY, access),
       SecureStore.setItemAsync(REFRESH_KEY, refresh),
-    ]);
+    ];
+    if (user !== undefined) {
+      if (user) {
+        ops.push(SecureStore.setItemAsync(USER_KEY, JSON.stringify(user)));
+      } else {
+        ops.push(SecureStore.deleteItemAsync(USER_KEY));
+      }
+    }
+    await Promise.all(ops);
+  }
+
+  async saveCachedUser(user: UserProfile): Promise<void> {
+    await SecureStore.setItemAsync(USER_KEY, JSON.stringify(user));
   }
 
   async clearTokens(): Promise<void> {
@@ -89,10 +143,69 @@ class ApiClient {
     await Promise.all([
       SecureStore.deleteItemAsync(ACCESS_KEY),
       SecureStore.deleteItemAsync(REFRESH_KEY),
+      SecureStore.deleteItemAsync(USER_KEY),
     ]);
   }
 
-  async request<T>(path: string, init: RequestInit = {}, retryOn401 = true): Promise<T> {
+  private async fetchWithTimeout(
+    url: string,
+    init: RequestInit = {},
+    timeoutMs: number = this.timeoutMs
+  ): Promise<Response> {
+    const controller = new AbortController();
+    let timedOut = false;
+    const upstreamSignal = init.signal;
+    const onUpstreamAbort = () => controller.abort();
+
+    if (upstreamSignal) {
+      if (upstreamSignal.aborted) {
+        controller.abort();
+      } else {
+        upstreamSignal.addEventListener("abort", onUpstreamAbort, { once: true });
+      }
+    }
+
+    const effectiveTimeout = Math.max(100, timeoutMs);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, effectiveTimeout);
+
+    try {
+      return await fetch(url, {
+        ...init,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (timedOut) {
+        throw new ApiError(
+          "Request timed out. Please check your connection and try again.",
+          408,
+          "timeout"
+        );
+      }
+      if (error instanceof ApiError) {
+        throw error;
+      }
+      throw new ApiError(
+        "Unable to reach the server. Check your network connection.",
+        0,
+        "network"
+      );
+    } finally {
+      clearTimeout(timer);
+      if (upstreamSignal) {
+        upstreamSignal.removeEventListener("abort", onUpstreamAbort);
+      }
+    }
+  }
+
+  async request<T>(
+    path: string,
+    init: RequestInit = {},
+    retryOn401 = true,
+    timeoutMs: number = this.timeoutMs
+  ): Promise<T> {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       ...((init.headers as Record<string, string>) || {}),
@@ -101,18 +214,28 @@ class ApiClient {
       headers.Authorization = `Bearer ${this.accessToken}`;
     }
 
-    const response = await fetch(`${this.baseUrl}${path}`, {
+    const response = await this.fetchWithTimeout(`${this.baseUrl}${path}`, {
       ...init,
       headers,
-    });
+    }, timeoutMs);
 
-    if (response.status === 401 && retryOn401 && this.refreshToken) {
-      const refreshed = await this.tryRefresh();
-      if (refreshed) {
-        return this.request<T>(path, init, false);
+    if (response.status === 401) {
+      if (retryOn401 && this.refreshToken) {
+        const outcome = await this.tryRefresh();
+        if (outcome === "ok") {
+          return this.request<T>(path, init, false, timeoutMs);
+        }
+        if (outcome === "transient") {
+          throw new ApiError(
+            "Unable to refresh session due to a temporary connection issue.",
+            503,
+            "network"
+          );
+        }
       }
       await this.clearTokens();
       this.onUnauthorized?.();
+      throw new ApiError("Authentication expired or invalid. Please sign in again.", 401, "http");
     }
 
     if (!response.ok) {
@@ -121,31 +244,60 @@ class ApiClient {
         typeof body.detail === "string"
           ? body.detail
           : `Request failed (${response.status})`;
-      throw new ApiError(msg, response.status);
+      throw new ApiError(msg, response.status, "http");
     }
 
     return (await response.json()) as T;
   }
 
-  private async tryRefresh(): Promise<boolean> {
-    if (!this.refreshToken) return false;
-    try {
-      const response = await fetch(`${this.baseUrl}/auth/refresh`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh_token: this.refreshToken }),
-      });
-      if (!response.ok) return false;
-      const data = (await response.json()) as AuthResponse;
-      await this.saveTokens(data.access_token, data.refresh_token);
-      return true;
-    } catch {
-      return false;
-    }
+  private async tryRefresh(): Promise<RefreshOutcome> {
+    if (!this.refreshToken) return "invalid";
+    if (this.refreshInFlight) return this.refreshInFlight;
+
+    const run = (async (): Promise<RefreshOutcome> => {
+      try {
+        const response = await this.fetchWithTimeout(
+          `${this.baseUrl}/auth/refresh`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ refresh_token: this.refreshToken }),
+          },
+          this.timeoutMs
+        );
+        if (response.status === 401 || response.status === 403) {
+          return "invalid";
+        }
+        if (!response.ok) {
+          return "transient";
+        }
+        const data = (await response.json()) as AuthResponse;
+        await this.saveTokens(data.access_token, data.refresh_token, data.user);
+        return "ok";
+      } catch {
+        return "transient";
+      } finally {
+        this.refreshInFlight = null;
+      }
+    })();
+
+    this.refreshInFlight = run;
+    return run;
   }
 
-  getHealth(): Promise<{ status: string; demo_auth_enabled?: boolean; simulation_running?: boolean }> {
-    return this.request("/health", {}, false);
+  async getHealth(
+    baseUrlOverride?: string
+  ): Promise<{ status: string; demo_auth_enabled?: boolean; simulation_running?: boolean }> {
+    const targetBase = (baseUrlOverride ?? this.baseUrl).trim().replace(/\/+$/, "");
+    const response = await this.fetchWithTimeout(`${targetBase}/health`, {}, this.timeoutMs);
+    if (!response.ok) {
+      throw new ApiError(`Request failed (${response.status})`, response.status, "http");
+    }
+    return (await response.json()) as {
+      status: string;
+      demo_auth_enabled?: boolean;
+      simulation_running?: boolean;
+    };
   }
 
   async register(payload: {
@@ -159,7 +311,7 @@ class ApiClient {
       { method: "POST", body: JSON.stringify(payload) },
       false
     );
-    await this.saveTokens(data.access_token, data.refresh_token);
+    await this.saveTokens(data.access_token, data.refresh_token, data.user);
     return data;
   }
 
@@ -169,7 +321,7 @@ class ApiClient {
       { method: "POST", body: JSON.stringify({ email, password }) },
       false
     );
-    await this.saveTokens(data.access_token, data.refresh_token);
+    await this.saveTokens(data.access_token, data.refresh_token, data.user);
     return data;
   }
 
@@ -179,7 +331,7 @@ class ApiClient {
       { method: "POST", body: JSON.stringify({ email, password }) },
       false
     );
-    await this.saveTokens(data.access_token, data.refresh_token);
+    await this.saveTokens(data.access_token, data.refresh_token, data.user);
     return data;
   }
 
@@ -274,6 +426,31 @@ class ApiClient {
     return this.request<NotificationLogRecord[]>("/api/notifications/history");
   }
 
+  getNotificationSettings(): Promise<NotificationSettingsRecord> {
+    return this.request<NotificationSettingsRecord>("/api/notifications/settings");
+  }
+
+  updateNotificationSettings(payload: {
+    auto_notifications_enabled?: boolean;
+    cooldown_minutes?: number;
+  }): Promise<NotificationSettingsRecord> {
+    return this.request<NotificationSettingsRecord>("/api/notifications/settings", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  sendDemoNotification(payload: {
+    title?: string;
+    body?: string;
+    child_id?: string | null;
+  }): Promise<DemoNotificationResponse> {
+    return this.request<DemoNotificationResponse>("/api/notifications/demo", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
   getDevices(childId?: string): Promise<DeviceRecord[]> {
     const qs = childId ? `?child_id=${encodeURIComponent(childId)}` : "";
     return this.request<DeviceRecord[]>(`/api/devices${qs}`);
@@ -348,6 +525,50 @@ class ApiClient {
     if (endDate) params.set("end_date", endDate);
     const qs = params.toString() ? `?${params.toString()}` : "";
     return `${this.baseUrl}/api/reports/child/${encodeURIComponent(childId)}/pdf${qs}`;
+  }
+
+  async downloadReportPdf(
+    childId: string,
+    targetUri: string,
+    downloader: (
+      url: string,
+      uri: string,
+      options: { headers: Record<string, string> }
+    ) => Promise<{ status: number; uri: string }>,
+    startDate?: string,
+    endDate?: string
+  ): Promise<string> {
+    const url = this.getReportPdfUrl(childId, startDate, endDate);
+    const runDownload = () =>
+      downloader(url, targetUri, {
+        headers: this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {},
+      });
+
+    let download = await runDownload();
+    if (download.status === 401) {
+      if (this.refreshToken) {
+        const outcome = await this.tryRefresh();
+        if (outcome === "ok") {
+          download = await runDownload();
+        } else if (outcome === "transient") {
+          throw new ApiError(
+            "Unable to refresh session due to a temporary connection issue.",
+            503,
+            "network"
+          );
+        }
+      }
+      if (download.status === 401) {
+        await this.clearTokens();
+        this.onUnauthorized?.();
+        throw new ApiError("Authentication expired or invalid. Please sign in again.", 401, "http");
+      }
+    }
+
+    if (download.status < 200 || download.status >= 300) {
+      throw new ApiError(`Report download failed (HTTP ${download.status}).`, download.status, "http");
+    }
+    return download.uri;
   }
 }
 

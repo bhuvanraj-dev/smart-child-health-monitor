@@ -19,7 +19,7 @@ export const LoginScreen: React.FC<{
   onNavigateForgot: () => void;
 }> = ({ onNavigateRegister, onNavigateForgot }) => {
   const { palette } = useTheme();
-  const { login, demoLogin } = useAuth();
+  const { login, demoLogin, sessionNotice, retrySession } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [serverUrl, setServerUrl] = useState(api.getBaseUrl());
@@ -28,10 +28,17 @@ export const LoginScreen: React.FC<{
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const probeHealth = async (url: string) => {
+  const probeHealth = async (url: string, persist = false) => {
+    const cleaned = url.trim().replace(/\/+$/, "");
+    if (!/^https?:\/\/\S+/i.test(cleaned)) {
+      setDemoAvailable(false);
+      return;
+    }
     try {
-      await api.setBaseUrl(url);
-      const health = await api.getHealth();
+      if (persist) {
+        await api.setBaseUrl(cleaned);
+      }
+      const health = await api.getHealth(cleaned);
       setDemoAvailable(Boolean(health.demo_auth_enabled));
     } catch {
       setDemoAvailable(false);
@@ -39,7 +46,9 @@ export const LoginScreen: React.FC<{
   };
 
   useEffect(() => {
-    void probeHealth(serverUrl);
+    const current = api.getBaseUrl();
+    setServerUrl(current);
+    void probeHealth(current, false);
   }, []);
 
   const handleSubmit = async () => {
@@ -76,6 +85,19 @@ export const LoginScreen: React.FC<{
         <Text style={[styles.subtitle, { color: palette.muted }]}>
           Monitor your linked children in real time. Not a medical diagnostic tool.
         </Text>
+
+        {sessionNotice && (
+          <View style={[styles.demoNote, { backgroundColor: palette.watchTint, borderColor: palette.watch, marginBottom: 12 }]}>
+            <Text style={{ color: palette.watch, fontSize: 12, fontWeight: "600", marginBottom: 6 }}>
+              {sessionNotice}
+            </Text>
+            <TouchableOpacity onPress={() => void retrySession()}>
+              <Text style={{ color: palette.primary, fontSize: 13, fontWeight: "700" }}>
+                Retry Saved Session
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
           {demoAvailable && (
@@ -144,7 +166,7 @@ export const LoginScreen: React.FC<{
           <TextInput
             value={serverUrl}
             onChangeText={setServerUrl}
-            onEndEditing={() => void probeHealth(serverUrl)}
+            onEndEditing={() => void probeHealth(serverUrl, true)}
             autoCapitalize="none"
             placeholder="http://10.0.2.2:8001"
             placeholderTextColor={palette.muted}

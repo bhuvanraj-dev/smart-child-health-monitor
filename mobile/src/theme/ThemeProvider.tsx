@@ -9,10 +9,17 @@ export interface ThemePalette {
   background: string;
   surface: string;
   surfaceSubtle: string;
+  surfaceTag: string;
+  surfaceTagText: string;
+  sky: string;
+  skyBorder: string;
+  mint: string;
   border: string;
+  borderSubtle: string;
   primary: string;
   primaryText: string;
   heading: string;
+  headingStrong: string;
   text: string;
   muted: string;
   normal: string;
@@ -23,17 +30,25 @@ export interface ThemePalette {
   feverTint: string;
   chartGrid: string;
   accent: string;
+  shadowColor: string;
 }
 
 export const LIGHT_PALETTE: ThemePalette = {
   mode: "light",
   background: "#F6FBFC",
   surface: "#FFFFFF",
-  surfaceSubtle: "#EEF5F8",
+  surfaceSubtle: "#F8FCFD",
+  surfaceTag: "#E7EEF9",
+  surfaceTagText: "#1F3864",
+  sky: "#E6F2FB",
+  skyBorder: "#CFE3F1",
+  mint: "#E3F6F2",
   border: "#D7E9EE",
+  borderSubtle: "#E5EAF1",
   primary: "#0E6B7A",
   primaryText: "#FFFFFF",
   heading: "#12394A",
+  headingStrong: "#1F3864",
   text: "#1E3A4A",
   muted: "#5B7482",
   normal: "#23794A",
@@ -44,6 +59,7 @@ export const LIGHT_PALETTE: ThemePalette = {
   feverTint: "#FDE7E5",
   chartGrid: "#E3EEF2",
   accent: "#5CC8C1",
+  shadowColor: "#12394A",
 };
 
 export const DARK_PALETTE: ThemePalette = {
@@ -51,10 +67,17 @@ export const DARK_PALETTE: ThemePalette = {
   background: "#0B151D",
   surface: "#13222E",
   surfaceSubtle: "#192C3A",
+  surfaceTag: "#1D3549",
+  surfaceTagText: "#D7ECFA",
+  sky: "#132A3C",
+  skyBorder: "#244963",
+  mint: "#12313A",
   border: "#223B4D",
+  borderSubtle: "#1D3343",
   primary: "#39B4C6",
   primaryText: "#062129",
   heading: "#E8F4F8",
+  headingStrong: "#E8F4F8",
   text: "#D8E6EF",
   muted: "#93AEBF",
   normal: "#6CE09C",
@@ -65,7 +88,18 @@ export const DARK_PALETTE: ThemePalette = {
   feverTint: "#42191A",
   chartGrid: "#1E3545",
   accent: "#5CC8C1",
+  shadowColor: "#000000",
 };
+
+export function cardShadowStyle(palette: ThemePalette) {
+  return {
+    shadowColor: palette.shadowColor,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: palette.mode === "dark" ? 0.35 : 0.08,
+    shadowRadius: 14,
+    elevation: palette.mode === "dark" ? 4 : 3,
+  };
+}
 
 const THEME_STORAGE_KEY = "schm_mobile_theme_pref";
 

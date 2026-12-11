@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
@@ -11,11 +12,19 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
 
 from backend import db
-from backend.live import LIVE_MAX_GAP_HOURS, _evaluations, _models, _training_progress
+from backend.live import (
+    LIVE_MAX_GAP_HOURS,
+    LIVE_MIN_READINGS,
+    LIVE_TRAIN_DAYS,
+    _evaluations,
+    _models,
+    _training_progress,
+)
 from backend.security import (
     authorized_child_ids,
     get_current_user,
     require_child_access,
+    require_demo_notification_rate_limit,
 )
 from backend.ws import manager as ws_manager
 
@@ -119,6 +128,27 @@ class PlatformTokenDeleteRequest(BaseModel):
     child_id: str | None = Field(default=None, max_length=30)
 
 
+class NotificationSettingsUpdateRequest(BaseModel):
+    auto_notifications_enabled: bool | None = None
+    cooldown_minutes: int | None = Field(default=None, ge=0, le=1440)
+
+
+class DemoNotificationRequest(BaseModel):
+    title: str = Field(default="Smart Child Health Monitor", min_length=1, max_length=120)
+    body: str = Field(
+        default="Demo notification received successfully. Your mobile alert connection is active.",
+        min_length=1,
+        max_length=500,
+    )
+    child_id: str | None = Field(default=None, max_length=30)
+    level: Literal["Watch", "Fever"] = "Watch"
+
+    @field_validator("child_id")
+    @classmethod
+    def check_child_id(cls, value: str | None) -> str | None:
+        return _validate_child_id(value) if value is not None else None
+
+
 def _visible_child_ids(user: dict[str, Any]) -> list[str]:
     allowed = authorized_child_ids(user)
     if allowed is not None:
@@ -141,11 +171,29 @@ def _compute_trend(evaluated: list[dict[str, Any]]) -> str:
 
 def _build_child_summary(child_id: str) -> dict[str, Any]:
     profile = db.get_child_profile(child_id) or db.upsert_child_profile(child_id=child_id)
-    readings = db.list_live_readings(child_id)
+    total_count = db.count_live_readings(child_id)
+    tail = db.list_live_readings_tail(child_id, limit=2) if total_count else []
     models = _models()
     model = models.get(child_id)
-    evaluated = _evaluations(readings, model)
-    progress = _training_progress(readings)
+    evaluated = _evaluations(tail, model) if tail else []
+    if total_count <= 200:
+        progress = _training_progress(db.list_live_readings(child_id))
+    else:
+        counts = db.live_training_progress_counts(child_id)
+        ready = (
+            counts["readings"] >= LIVE_MIN_READINGS
+            and counts["distinct_days"] >= LIVE_TRAIN_DAYS
+            and counts["distinct_hours"] >= 3
+        )
+        progress = {
+            "readings": counts["readings"],
+            "required_readings": LIVE_MIN_READINGS,
+            "distinct_days": counts["distinct_days"],
+            "required_days": LIVE_TRAIN_DAYS,
+            "distinct_hours": counts["distinct_hours"],
+            "required_hours": 3,
+            "ready": ready,
+        }
     latest = evaluated[-1] if evaluated else None
     devices = db.list_devices(child_id=child_id)
     primary_device = devices[0] if devices else None
@@ -187,7 +235,7 @@ def _build_child_summary(child_id: str) -> dict[str, Any]:
         "last_valid_reading": latest,
         "last_valid_timestamp": latest["timestamp"] if latest else None,
         "data_source": latest["source"] if latest else "none",
-        "readings_count": len(readings),
+        "readings_count": total_count,
         "device": primary_device,
         "device_status": primary_device["status"] if primary_device else "No data received",
         "active_alerts_count": len(active_alerts),
@@ -287,13 +335,26 @@ def get_child_detail(
     summary = _build_child_summary(child_id)
     readings = db.list_live_readings(child_id)
     model = _models().get(child_id)
-    evaluated = _evaluations(readings, model)
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-    history = [
-        item
-        for item in evaluated
-        if datetime.fromisoformat(item["timestamp"]) >= cutoff
-    ]
+    if days < 365 and readings:
+        in_window = [
+            idx
+            for idx, r in enumerate(readings)
+            if datetime.fromisoformat(r["timestamp"]) >= cutoff
+        ]
+        if in_window:
+            start_idx = max(0, in_window[0] - 1)
+            evaluated_subset = _evaluations(readings[start_idx:], model)
+            history = evaluated_subset[in_window[0] - start_idx :]
+        else:
+            history = []
+    else:
+        evaluated = _evaluations(readings, model)
+        history = [
+            item
+            for item in evaluated
+            if datetime.fromisoformat(item["timestamp"]) >= cutoff
+        ]
     return {
         **summary,
         "readings": history,
@@ -346,10 +407,68 @@ def add_child_guardian(
     }
 
 
+def _parse_iso_utc(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail=f"Invalid date/time format: {value}"
+        ) from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _continuous_buckets(
+    period: str, min_dt: datetime, max_dt: datetime, existing: set[str]
+) -> list[str]:
+    keys: list[str] = []
+    if period == "hourly":
+        cur = min_dt.replace(minute=0, second=0, microsecond=0)
+        end = max_dt.replace(minute=0, second=0, microsecond=0)
+        steps = 0
+        while cur <= end and steps < 168:
+            keys.append(cur.strftime("%Y-%m-%d %H:00"))
+            cur += timedelta(hours=1)
+            steps += 1
+    elif period == "daily":
+        cur = min_dt.replace(hour=0, minute=0, second=0, microsecond=0)
+        end = max_dt.replace(hour=0, minute=0, second=0, microsecond=0)
+        steps = 0
+        while cur <= end and steps < 90:
+            keys.append(cur.strftime("%Y-%m-%d"))
+            cur += timedelta(days=1)
+            steps += 1
+    elif period == "weekly":
+        cur = min_dt.replace(hour=0, minute=0, second=0, microsecond=0)
+        cur -= timedelta(days=cur.weekday())
+        end = max_dt.replace(hour=0, minute=0, second=0, microsecond=0)
+        steps = 0
+        while cur <= end and steps < 52:
+            iso_year, iso_week, _ = cur.isocalendar()
+            keys.append(f"{iso_year}-W{iso_week:02d}")
+            cur += timedelta(days=7)
+            steps += 1
+    else:
+        y, m = min_dt.year, min_dt.month
+        steps = 0
+        while (y, m) <= (max_dt.year, max_dt.month) and steps < 36:
+            keys.append(f"{y:04d}-{m:02d}")
+            m += 1
+            if m > 12:
+                m = 1
+                y += 1
+            steps += 1
+    return sorted(set(keys) | existing)
+
+
 @router.get("/analytics")
 def get_analytics(
     child_id: str = Query(min_length=1, max_length=30, pattern=r"^[A-Za-z0-9_]+$"),
-    period: Literal["daily", "weekly", "monthly"] = "daily",
+    period: Literal["hourly", "daily", "weekly", "monthly"] = "daily",
+    range_preset: Literal["24h", "7d", "all"] | None = Query(default=None),
     start_date: str | None = Query(default=None),
     end_date: str | None = Query(default=None),
     user: dict[str, Any] = Depends(get_current_user),
@@ -359,39 +478,58 @@ def get_analytics(
     model = _models().get(child_id)
     evaluated = _evaluations(readings, model)
 
-    start_dt = (
-        datetime.fromisoformat(start_date.replace("Z", "+00:00"))
-        if start_date
-        else None
-    )
-    end_dt = (
-        datetime.fromisoformat(end_date.replace("Z", "+00:00"))
-        if end_date
-        else None
-    )
-    if start_dt and start_dt.tzinfo is None:
-        start_dt = start_dt.replace(tzinfo=timezone.utc)
-    if end_dt and end_dt.tzinfo is None:
-        end_dt = end_dt.replace(tzinfo=timezone.utc)
+    start_dt = _parse_iso_utc(start_date)
+    end_dt = _parse_iso_utc(end_date)
+    if start_dt and end_dt and start_dt > end_dt:
+        raise HTTPException(
+            status_code=422, detail="start_date must be on or before end_date."
+        )
 
-    filtered = []
+    # Sort, validate temperatures, and deduplicate identical timestamps.
+    dedup_rows: dict[datetime, dict[str, Any]] = {}
+    duplicates_removed = 0
+    invalid_skipped = 0
     for item in evaluated:
-        ts = datetime.fromisoformat(item["timestamp"])
-        if start_dt and ts < start_dt:
+        ts = _parse_iso_utc(item.get("timestamp"))
+        temp = item.get("temperature_c")
+        if ts is None or temp is None or not math.isfinite(float(temp)) or not (34.0 <= float(temp) <= 42.0):
+            invalid_skipped += 1
             continue
-        if end_dt and ts > end_dt:
-            continue
-        filtered.append(item)
+        if ts in dedup_rows:
+            duplicates_removed += 1
+        dedup_rows[ts] = {**item, "_ts": ts}
 
-    alerts = [
-        a
-        for a in db.list_alerts(child_id=child_id, limit=500)
-        if (not start_dt or datetime.fromisoformat(a["timestamp"]) >= start_dt)
-        and (not end_dt or datetime.fromisoformat(a["timestamp"]) <= end_dt)
+    ordered = [dedup_rows[ts] for ts in sorted(dedup_rows)]
+    if range_preset and not start_dt and not end_dt and ordered:
+        latest_ts = ordered[-1]["_ts"]
+        if range_preset == "24h":
+            start_dt = latest_ts - timedelta(hours=24)
+            end_dt = latest_ts
+        elif range_preset == "7d":
+            start_dt = latest_ts - timedelta(days=7)
+            end_dt = latest_ts
+
+    filtered = [
+        item
+        for item in ordered
+        if (not start_dt or item["_ts"] >= start_dt)
+        and (not end_dt or item["_ts"] <= end_dt)
     ]
 
-    def bucket_key(ts_str: str) -> str:
-        dt = datetime.fromisoformat(ts_str)
+    alerts = []
+    for a in db.list_alerts(child_id=child_id, limit=500):
+        a_ts = _parse_iso_utc(a.get("timestamp"))
+        if a_ts is None:
+            continue
+        if start_dt and a_ts < start_dt:
+            continue
+        if end_dt and a_ts > end_dt:
+            continue
+        alerts.append({**a, "_ts": a_ts})
+
+    def bucket_key(dt: datetime) -> str:
+        if period == "hourly":
+            return dt.strftime("%Y-%m-%d %H:00")
         if period == "monthly":
             return dt.strftime("%Y-%m")
         if period == "weekly":
@@ -405,15 +543,25 @@ def get_analytics(
     alert_freq: Counter[str] = Counter()
 
     for item in filtered:
-        key = bucket_key(item["timestamp"])
+        key = bucket_key(item["_ts"])
         trend_groups[key].append(float(item["temperature_c"]))
         status_counts[str(item["personalized_state"])] += 1
         reading_freq[key] += 1
 
     for alert in alerts:
-        alert_freq[bucket_key(alert["timestamp"])] += 1
+        alert_freq[bucket_key(alert["_ts"])] += 1
 
-    buckets = sorted(set(trend_groups.keys()) | set(alert_freq.keys()))
+    all_ts = [item["_ts"] for item in filtered] + [a["_ts"] for a in alerts]
+    existing_keys = set(trend_groups.keys()) | set(alert_freq.keys())
+    if all_ts:
+        # Keep 24h / 7d / hourly trend windows gap-free while preserving calendar continuity for explicit multi-day reports.
+        if range_preset in {"24h", "7d"} or period == "hourly":
+            buckets = sorted(existing_keys)
+        else:
+            buckets = _continuous_buckets(period, min(all_ts), max(all_ts), existing_keys)
+    else:
+        buckets = []
+
     trends = []
     for bucket in buckets:
         vals = trend_groups.get(bucket, [])
@@ -431,8 +579,15 @@ def get_analytics(
     return {
         "child_id": child_id,
         "period": period,
+        "range_preset": range_preset,
         "total_readings": len(filtered),
         "total_alerts": len(alerts),
+        "effective_start": filtered[0]["timestamp"] if filtered else None,
+        "effective_end": filtered[-1]["timestamp"] if filtered else None,
+        "missing_buckets": sum(1 for t in trends if t["reading_count"] == 0),
+        "duplicates_removed": duplicates_removed,
+        "invalid_skipped": invalid_skipped,
+        "insufficient_data": len(filtered) == 0,
         "trends": trends,
         "status_distribution": dict(status_counts),
         "data_sources": sorted({str(item["source"]) for item in filtered}),
@@ -653,6 +808,201 @@ def list_notification_history(
         child_ids=authorized_child_ids(user),
         limit=limit,
     )
+
+
+@router.get("/notifications/settings")
+def get_notification_controls(
+    _: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.fcm import push_status
+    from backend.main import COOLDOWN_MINUTES
+    from backend.simulation_engine import engine as sim_engine
+
+    push_enabled, credential_error = push_status()
+    settings = db.get_notification_settings(COOLDOWN_MINUTES)
+    return {
+        **settings,
+        "push_enabled": push_enabled,
+        "push_error": credential_error,
+        "simulation_running": sim_engine.running and not sim_engine.paused,
+        "simulation_paused": sim_engine.paused,
+    }
+
+
+@router.post("/notifications/settings")
+def update_notification_controls(
+    payload: NotificationSettingsUpdateRequest,
+    _: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.fcm import push_status
+    from backend.main import COOLDOWN_MINUTES
+    from backend.simulation_engine import engine as sim_engine
+
+    settings = db.update_notification_settings(
+        auto_notifications_enabled=payload.auto_notifications_enabled,
+        cooldown_minutes=payload.cooldown_minutes,
+        default_cooldown_minutes=COOLDOWN_MINUTES,
+    )
+    push_enabled, credential_error = push_status()
+    result = {
+        **settings,
+        "push_enabled": push_enabled,
+        "push_error": credential_error,
+        "simulation_running": sim_engine.running and not sim_engine.paused,
+        "simulation_paused": sim_engine.paused,
+    }
+    ws_manager.emit_sync(
+        event_type="notification_settings.updated",
+        child_id=None,
+        payload=result,
+    )
+    return result
+
+
+@router.post("/notifications/demo")
+def send_demo_notification(
+    payload: DemoNotificationRequest,
+    user: dict[str, Any] = Depends(require_demo_notification_rate_limit),
+) -> dict[str, Any]:
+    """Send a genuine Firebase Cloud Messaging push notification to the signed-in user's registered devices."""
+    from backend.fcm import push_status, send_push, send_push_to_tokens
+
+    visible_children = _visible_child_ids(user)
+    target_child_id = payload.child_id
+    if target_child_id is not None:
+        require_child_access(target_child_id, user)
+    else:
+        target_child_id = visible_children[0] if visible_children else "child_1"
+
+    user_id = int(user["id"])
+    tokens = [t for t in db.list_user_fcm_tokens(user_id) if t.get("is_active", 1)]
+    if not tokens and payload.child_id is not None:
+        tokens = [
+            t
+            for t in db.get_target_fcm_tokens_for_child(payload.child_id)
+            if t.get("user_id") in (None, user_id)
+        ]
+
+    if not tokens:
+        db.log_notification(
+            alert_id=None,
+            user_id=user_id,
+            child_id=target_child_id,
+            token_id=None,
+            platform=None,
+            status="demo_no_tokens",
+            detail="No registered mobile/FCM device token found for this account.",
+        )
+        return {
+            "sent": False,
+            "sent_count": 0,
+            "total_tokens": 0,
+            "reason": "No registered Android or mobile device found for this account. Sign in on the mobile app first.",
+            "deliveries": [],
+        }
+
+    push_enabled, credential_error = push_status()
+    if not push_enabled:
+        reason = "Firebase Admin credentials are not configured on the backend."
+        if credential_error:
+            reason = f"{reason} {credential_error}"
+        db.log_notification(
+            alert_id=None,
+            user_id=user_id,
+            child_id=target_child_id,
+            token_id=None,
+            platform=None,
+            status="demo_push_disabled",
+            detail=reason,
+        )
+        return {
+            "sent": False,
+            "sent_count": 0,
+            "total_tokens": len(tokens),
+            "reason": reason,
+            "deliveries": [],
+        }
+
+    data = {
+        "type": "demo_notification",
+        "child_id": target_child_id,
+        "level": payload.level,
+        "message": payload.body,
+        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    outcomes = send_push_to_tokens(
+        tokens=tokens,
+        title=payload.title.strip(),
+        body=payload.body.strip(),
+        data=data,
+        sender=send_push,
+    )
+
+    sent_count = 0
+    first_error: str | None = None
+    deliveries: list[dict[str, Any]] = []
+    for outcome in outcomes:
+        masked_suffix = f"...{str(outcome['token'])[-6:]}" if len(str(outcome["token"])) > 6 else "***"
+        if outcome["sent"]:
+            sent_count += 1
+            db.touch_fcm_token(outcome["token_id"])
+            db.log_notification(
+                alert_id=None,
+                user_id=user_id,
+                child_id=target_child_id,
+                token_id=outcome["token_id"],
+                platform=outcome["platform"],
+                status="sent",
+                provider_message_id=outcome["message_id"],
+                detail="Demo push notification sent via Firebase Cloud Messaging.",
+            )
+            deliveries.append(
+                {
+                    "platform": outcome["platform"],
+                    "token_hint": masked_suffix,
+                    "sent": True,
+                    "message_id": outcome["message_id"],
+                }
+            )
+        else:
+            if first_error is None:
+                first_error = outcome["error"] or "Unknown Firebase error"
+            if outcome["expired"]:
+                db.deactivate_fcm_token(outcome["token"])
+            db.log_notification(
+                alert_id=None,
+                user_id=user_id,
+                child_id=target_child_id,
+                token_id=outcome["token_id"],
+                platform=outcome["platform"],
+                status="expired_token" if outcome["expired"] else "failed",
+                detail=outcome["error"],
+            )
+            deliveries.append(
+                {
+                    "platform": outcome["platform"],
+                    "token_hint": masked_suffix,
+                    "sent": False,
+                    "error": outcome["error"],
+                }
+            )
+
+    if sent_count == 0:
+        return {
+            "sent": False,
+            "sent_count": 0,
+            "total_tokens": len(tokens),
+            "reason": f"Firebase push failed: {first_error}",
+            "deliveries": deliveries,
+        }
+
+    return {
+        "sent": True,
+        "sent_count": sent_count,
+        "total_tokens": len(tokens),
+        "reason": f"Sent demo FCM notification to {sent_count} registered device(s).",
+        "deliveries": deliveries,
+    }
 
 
 @router.get("/data-quality")

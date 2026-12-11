@@ -27,7 +27,9 @@ export const TemperatureChart: React.FC<Props> = ({
   const padTop = 16;
   const padBottom = 26;
 
-  if (!points.length) {
+  const validPoints = points.filter((p) => Number.isFinite(p.value));
+
+  if (!validPoints.length) {
     return (
       <View style={[styles.empty, { height, borderColor: palette.border, backgroundColor: palette.surfaceSubtle }]}>
         <Text style={{ color: palette.muted }}>No readings in this window.</Text>
@@ -35,8 +37,10 @@ export const TemperatureChart: React.FC<Props> = ({
     );
   }
 
-  const values = points.flatMap((p) =>
-    p.baseline != null ? [p.value, p.baseline, 38.0] : [p.value, 38.0]
+  const values = validPoints.flatMap((p) =>
+    p.baseline != null && Number.isFinite(p.baseline)
+      ? [p.value, p.baseline, 38.0]
+      : [p.value, 38.0]
   );
   const minVal = Math.floor((Math.min(...values) - 0.3) * 10) / 10;
   const maxVal = Math.ceil((Math.max(...values) + 0.3) * 10) / 10;
@@ -46,21 +50,24 @@ export const TemperatureChart: React.FC<Props> = ({
   const innerH = height - padTop - padBottom;
 
   const toX = (idx: number) =>
-    points.length === 1
+    validPoints.length === 1
       ? padLeft + innerW / 2
-      : padLeft + (idx / (points.length - 1)) * innerW;
+      : padLeft + (idx / (validPoints.length - 1)) * innerW;
 
   const toY = (val: number) =>
     padTop + innerH - ((val - minVal) / span) * innerH;
 
-  const tempLine = points.map((p, i) => `${toX(i)},${toY(p.value)}`).join(" ");
-  const baselinePts = points
-    .map((p, i) => (p.baseline != null ? `${toX(i)},${toY(p.baseline)}` : null))
+  const tempLine = validPoints.map((p, i) => `${toX(i)},${toY(p.value)}`).join(" ");
+  const baselinePts = validPoints
+    .map((p, i) =>
+      p.baseline != null && Number.isFinite(p.baseline) ? `${toX(i)},${toY(p.baseline)}` : null
+    )
     .filter(Boolean)
     .join(" ");
 
   const thresholdY = toY(38.0);
   const ticks = [minVal, minVal + span / 2, maxVal];
+  const hasBaseline = baselinePts.length > 0;
 
   return (
     <View style={styles.wrap}>
@@ -118,20 +125,20 @@ export const TemperatureChart: React.FC<Props> = ({
           strokeWidth={2.4}
         />
 
-        {points.map((p, idx) => (
+        {validPoints.map((p, idx) => (
           <Circle
             key={idx}
             cx={toX(idx)}
             cy={toY(p.value)}
-            r={points.length > 25 ? 2 : 3.5}
+            r={validPoints.length > 25 ? 2 : 3.5}
             fill={p.value >= 38.0 ? palette.fever : palette.primary}
           />
         ))}
 
         <SvgText x={padLeft} y={height - 6} fontSize="9" fill={palette.muted}>
-          {points[0].label}
+          {validPoints[0].label}
         </SvgText>
-        {points.length > 1 && (
+        {validPoints.length > 1 && (
           <SvgText
             x={width - padRight}
             y={height - 6}
@@ -139,10 +146,29 @@ export const TemperatureChart: React.FC<Props> = ({
             fill={palette.muted}
             textAnchor="end"
           >
-            {points[points.length - 1].label}
+            {validPoints[validPoints.length - 1].label}
           </SvgText>
         )}
       </Svg>
+
+      <View style={styles.legendRow}>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendSwatch, { backgroundColor: palette.primary }]} />
+          <Text style={[styles.legendText, { color: palette.muted }]}>Actual</Text>
+        </View>
+        {hasBaseline && (
+          <View style={styles.legendItem}>
+            <View style={[styles.legendDash, { borderColor: palette.muted }]} />
+            <Text style={[styles.legendText, { color: palette.muted }]}>Baseline</Text>
+          </View>
+        )}
+        {showThreshold && (
+          <View style={styles.legendItem}>
+            <View style={[styles.legendDash, { borderColor: palette.fever }]} />
+            <Text style={[styles.legendText, { color: palette.fever }]}>38.0 °C threshold</Text>
+          </View>
+        )}
+      </View>
     </View>
   );
 };
@@ -154,5 +180,32 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
+  },
+  legendRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+    paddingHorizontal: 8,
+    marginTop: 4,
+  },
+  legendItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  legendSwatch: {
+    width: 12,
+    height: 3,
+    borderRadius: 2,
+  },
+  legendDash: {
+    width: 12,
+    height: 0,
+    borderTopWidth: 2,
+    borderStyle: "dashed",
+  },
+  legendText: {
+    fontSize: 11,
+    fontWeight: "600",
   },
 });

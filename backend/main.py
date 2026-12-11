@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 from contextlib import asynccontextmanager
@@ -24,6 +25,13 @@ from backend.live import router as live_data_router
 from backend.platform_api import router as platform_router
 from backend.prediction import router as prediction_router
 from backend.reports import router as reports_router
+from backend.security import (
+    get_allowed_origins,
+    is_production_mode,
+    rate_limiter,
+    trust_proxy_headers,
+    validate_security_config,
+)
 from backend.simulation_engine import engine as sim_engine
 from backend.simulation_engine import router as simulation_router
 from backend.ws import manager as ws_manager
@@ -37,11 +45,7 @@ COOLDOWN_MINUTES = int(os.getenv("COOLDOWN_MINUTES", "30"))
 if COOLDOWN_MINUTES < 0:
     raise ValueError("COOLDOWN_MINUTES cannot be negative.")
 MAX_REQUEST_BODY_BYTES = 1_048_576
-ALLOWED_ORIGINS = [
-    origin.strip()
-    for origin in os.getenv("ALLOWED_ORIGINS", "http://localhost:8000").split(",")
-    if origin.strip()
-]
+ALLOWED_ORIGINS = get_allowed_origins()
 REQUIRED_DATA_FILES = (
     PROJECT_ROOT / "data" / "children.csv",
     PROJECT_ROOT / "data" / "detections.csv",
@@ -74,6 +78,9 @@ def missing_required_data_files() -> list[str]:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    validate_security_config()
+    rate_limiter.reset()
+    ws_manager.reset()
     db.initialize_db()
     app.state.missing_data_files = missing_required_data_files()
     auto_sim = os.getenv(
@@ -82,7 +89,16 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     )
     if auto_sim.strip().lower() in {"1", "true", "yes"} and not app.state.missing_data_files:
         sim_engine.start_background()
+    warmup_task: "asyncio.Task | None" = None
+    if not os.getenv("PYTEST_CURRENT_TEST") and not app.state.missing_data_files:
+        from backend import prediction as pred_module
+
+        warmup_task = asyncio.create_task(
+            asyncio.to_thread(pred_module._load_and_train_cohort_models)
+        )
     yield
+    if warmup_task is not None and not warmup_task.done():
+        warmup_task.cancel()
     await sim_engine.stop_background()
 
 
@@ -148,12 +164,19 @@ class RequestSizeLimitMiddleware:
         await send({"type": "http.response.body", "body": body})
 
 
+class EnvironmentAwareCORSMiddleware(CORSMiddleware):
+    """Evaluate CORS origins per environment so production never falls back to localhost."""
+
+    def is_allowed_origin(self, origin: str) -> bool:
+        return origin.strip().rstrip("/") in get_allowed_origins()
+
+
 app.add_middleware(
     RequestSizeLimitMiddleware,
     max_body_size=MAX_REQUEST_BODY_BYTES,
 )
 app.add_middleware(
-    CORSMiddleware,
+    EnvironmentAwareCORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
     allow_methods=["*"],
@@ -272,6 +295,19 @@ def dispatch_alert_notifications(
     request: AlertRequest, alert_id: int, message: str
 ) -> dict[str, bool | str]:
     """Dispatch notifications to all authorized parent/device tokens with cooldown and logging."""
+    notif_settings = db.get_notification_settings(COOLDOWN_MINUTES)
+    if not notif_settings["auto_notifications_enabled"]:
+        db.log_notification(
+            alert_id=alert_id,
+            user_id=None,
+            child_id=request.child_id,
+            token_id=None,
+            platform=None,
+            status="auto_disabled",
+            detail="Automatic push notifications are paused by notification settings.",
+        )
+        return {"sent": False, "reason": "Automatic push notifications are paused."}
+
     tokens = db.get_target_fcm_tokens_for_child(request.child_id)
     if not tokens:
         db.log_notification(
@@ -302,7 +338,7 @@ def dispatch_alert_notifications(
         return {"sent": False, "reason": reason}
 
     reservation = db.reserve_push_cooldown(
-        request.child_id, request.level, COOLDOWN_MINUTES
+        request.child_id, request.level, int(notif_settings["cooldown_minutes"])
     )
     if reservation is None:
         db.log_notification(
@@ -390,6 +426,7 @@ def get_alerts(
 @app.get("/health")
 def health() -> dict[str, str | int | bool]:
     push_enabled, _ = push_status()
+    notif_settings = db.get_notification_settings(COOLDOWN_MINUTES)
     advice_mode = os.getenv("ADVICE_MODE", "template").strip().lower()
     advice_status = (
         "llm"
@@ -400,7 +437,8 @@ def health() -> dict[str, str | int | bool]:
         "status": "ok",
         "push": "enabled" if push_enabled else "disabled",
         "data": "missing" if missing_required_data_files() else "ok",
-        "cooldown_minutes": COOLDOWN_MINUTES,
+        "cooldown_minutes": int(notif_settings["cooldown_minutes"]),
+        "auto_notifications_enabled": bool(notif_settings["auto_notifications_enabled"]),
         "advice": advice_status,
         "ws_connections": ws_manager.active_connection_count(),
         "demo_auth_enabled": is_demo_auth_enabled(),
@@ -419,6 +457,13 @@ def firebase_messaging_service_worker() -> FileResponse:
 
 @app.middleware("http")
 async def deployment_guards(request: Request, call_next):
+    if is_production_mode() and trust_proxy_headers() and request.url.path != "/health":
+        forwarded_proto = request.headers.get("x-forwarded-proto", "").strip().lower()
+        if forwarded_proto == "http":
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "HTTPS is required in production."},
+            )
     if request.url.path in DATA_API_PATHS:
         missing = missing_required_data_files()
         if missing:
@@ -433,6 +478,11 @@ async def deployment_guards(request: Request, call_next):
                 },
             )
     response = await call_next(request)
+    if is_production_mode():
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
     if request.url.path == "/firebase-messaging-sw.js":
         response.headers["Service-Worker-Allowed"] = "/"
         response.headers["Content-Type"] = "application/javascript"

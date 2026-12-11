@@ -8,15 +8,15 @@
     <link rel="stylesheet" href="dashboard.css">
     <link rel="stylesheet" href="parent.css">
     <link rel="stylesheet" href="clinician.css">
-    <link rel="stylesheet" href="monitoring.css">
+    <link rel="stylesheet" href="monitoring.css?v=7">
     <script src="firebase-config.js"></script>
     <script src="vendor/chart.umd.min.js"></script>
     <script type="module" src="theme.js"></script>
     <script type="module" src="dashboard.js"></script>
     <script type="module" src="parent.js"></script>
     <script type="module" src="clinician.js"></script>
-    <script type="module" src="monitoring.js"></script>
-    <script type="module" src="simulation_ai.js"></script>
+    <script type="module" src="monitoring.js?v=7"></script>
+    <script type="module" src="simulation_ai.js?v=6"></script>
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#0E6B7A">
     <link rel="icon" href="icons/icon-192.png">
@@ -30,13 +30,29 @@
     </div>
     <header class="site-header">
       <div class="header-inner">
-        <a class="brand" href="dashboard.html" aria-label="Smart Child Health Monitor dashboard">
-          <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true" focusable="false">
-            <path d="M20 34 C10 27 5 20 5 13 C5 8 9 5 14 5 C17 5 19 7 20 10 C21 7 23 5 26 5 C31 5 35 8 35 13 C35 20 30 27 20 34Z" fill="none" stroke="currentColor" stroke-width="2"/>
-            <path d="M8 20 H14 L17 14 L21 27 L24 20 H32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span>Smart Child Health Monitor</span>
-        </a>
+        <div class="header-brand-group">
+          <button
+            id="nav-drawer-toggle"
+            class="hamburger-button"
+            type="button"
+            aria-label="Open navigation menu"
+            aria-controls="nav-drawer"
+            aria-expanded="false"
+          >
+            <span class="hamburger-lines" aria-hidden="true">
+              <span></span>
+              <span></span>
+              <span></span>
+            </span>
+          </button>
+          <a class="brand" href="dashboard.html" aria-label="Smart Child Health Monitor dashboard">
+            <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true" focusable="false">
+              <path d="M20 34 C10 27 5 20 5 13 C5 8 9 5 14 5 C17 5 19 7 20 10 C21 7 23 5 26 5 C31 5 35 8 35 13 C35 20 30 27 20 34Z" fill="none" stroke="currentColor" stroke-width="2"/>
+              <path d="M8 20 H14 L17 14 L21 27 L24 20 H32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span>Smart Child Health Monitor</span>
+          </a>
+        </div>
         <div class="header-actions">
           <span class="data-source-badge" id="header-data-source">Simulated dataset</span>
           <span class="ws-pill ws-offline" id="ws-status-pill" role="status">WS: Offline</span>
@@ -49,7 +65,7 @@
             <button id="theme-toggle" class="button button-secondary btn-xs" type="button" aria-pressed="false">☾ Dark mode</button>
           </div>
           <span id="auth-user-pill" class="data-source-badge" hidden></span>
-          <button id="auth-open-btn" class="button button-secondary btn-xs" type="button">Parent sign in</button>
+          <button id="auth-open-btn" class="button button-secondary btn-xs" type="button">Sign in</button>
           <button id="auth-logout-btn" class="button button-secondary btn-xs" type="button" hidden>Sign out</button>
           <label class="presentation-toggle">
             <input id="presentation-mode" type="checkbox">
@@ -58,6 +74,111 @@
         </div>
       </div>
     </header>
+
+    <div id="nav-drawer-backdrop" class="drawer-backdrop" hidden></div>
+    <aside id="nav-drawer" class="nav-drawer" role="dialog" aria-modal="true" aria-label="Dashboard navigation menu" aria-hidden="true">
+      <div class="drawer-top">
+        <div class="drawer-brand">
+          <span class="drawer-brand-title">Smart Child Health Monitor</span>
+          <span class="drawer-brand-sub">Control &amp; Monitoring Navigation</span>
+        </div>
+        <button id="nav-drawer-close" class="button button-secondary btn-xs drawer-close-btn" type="button" aria-label="Close navigation menu">✕</button>
+      </div>
+
+      <section class="drawer-profile-card" aria-label="User profile">
+        <div class="drawer-profile-row">
+          <div id="drawer-avatar" class="drawer-avatar" aria-hidden="true">GP</div>
+          <div class="drawer-profile-info">
+            <strong id="drawer-user-name" class="drawer-user-name">Guest Parent</strong>
+            <span id="drawer-user-meta" class="drawer-user-meta">Not signed in · Demo &amp; simulation ready</span>
+          </div>
+        </div>
+        <div class="drawer-profile-actions">
+          <button id="drawer-profile-settings-btn" class="button button-secondary btn-xs" type="button">Profile settings</button>
+          <button id="drawer-auth-btn" class="button button-primary btn-xs" type="button">Sign in</button>
+        </div>
+      </section>
+
+      <nav class="drawer-nav" aria-label="Primary drawer navigation">
+        <p class="drawer-section-label">MAIN NAVIGATION</p>
+        <div class="drawer-nav-list">
+          <button class="drawer-nav-item" type="button" data-nav-key="monitoring" data-tab-target="tab-realtime" data-scroll-target="panel-realtime">
+            <span class="drawer-nav-icon" aria-hidden="true">📊</span>
+            <span>Monitoring Dashboard</span>
+          </button>
+          <button class="drawer-nav-item" type="button" data-nav-key="profiles" data-tab-target="tab-profiles" data-scroll-target="panel-profiles">
+            <span class="drawer-nav-icon" aria-hidden="true">👶</span>
+            <span>Child Profiles</span>
+          </button>
+          <button class="drawer-nav-item" type="button" data-nav-key="predictions" data-tab-target="tab-predictions" data-scroll-target="panel-predictions">
+            <span class="drawer-nav-icon" aria-hidden="true">📈</span>
+            <span>Prediction</span>
+          </button>
+          <button class="drawer-nav-item" type="button" data-nav-key="assistant" data-tab-target="tab-assistant" data-scroll-target="panel-assistant">
+            <span class="drawer-nav-icon jarvis-drawer-icon-wrap" aria-hidden="true">
+              <img class="jarvis-drawer-avatar" src="icons/jarvis-ai.png" alt="">
+            </span>
+            <span>Jarvis</span>
+          </button>
+          <button class="drawer-nav-item" type="button" data-nav-key="alerts" data-tab-target="tab-operations" data-scroll-target="ops-alerts-section">
+            <span class="drawer-nav-icon" aria-hidden="true">🔔</span>
+            <span>Alerts &amp; Notifications</span>
+          </button>
+          <button class="drawer-nav-item" type="button" data-nav-key="history" data-tab-target="tab-analytics" data-scroll-target="panel-analytics">
+            <span class="drawer-nav-icon" aria-hidden="true">🕒</span>
+            <span>History</span>
+          </button>
+          <button class="drawer-nav-item" type="button" data-nav-key="reports" data-tab-target="tab-analytics" data-scroll-target="an-reports-card">
+            <span class="drawer-nav-icon" aria-hidden="true">📄</span>
+            <span>Reports</span>
+          </button>
+          <button class="drawer-nav-item" type="button" data-nav-key="devices" data-tab-target="tab-operations" data-scroll-target="ops-devices-section">
+            <span class="drawer-nav-icon" aria-hidden="true">🩺</span>
+            <span>Devices &amp; Sensors</span>
+          </button>
+        </div>
+
+        <p class="drawer-section-label">SYSTEM MANAGEMENT</p>
+        <div class="drawer-nav-list">
+          <button class="drawer-nav-item" type="button" data-nav-key="simulation" data-tab-target="tab-realtime" data-scroll-target="rt-simulation-card">
+            <span class="drawer-nav-icon" aria-hidden="true">⚡</span>
+            <span>Simulation Controls</span>
+          </button>
+          <button class="drawer-nav-item" type="button" data-nav-key="notifications" data-tab-target="tab-operations" data-scroll-target="ops-notification-controls">
+            <span class="drawer-nav-icon" aria-hidden="true">📲</span>
+            <span>Push Notification Controls</span>
+          </button>
+          <button class="drawer-nav-item" type="button" data-nav-key="settings" data-panel-target="panel-settings">
+            <span class="drawer-nav-icon" aria-hidden="true">⚙️</span>
+            <span>Settings</span>
+          </button>
+          <button class="drawer-nav-item" type="button" data-nav-key="upcoming" data-panel-target="panel-upcoming">
+            <span class="drawer-nav-icon" aria-hidden="true">✨</span>
+            <span>Upcoming Features</span>
+          </button>
+        </div>
+
+        <p class="drawer-section-label">SIMULATION DEMO &amp; ABOUT</p>
+        <div class="drawer-nav-list drawer-nav-compact">
+          <button class="drawer-nav-item is-active" type="button" data-nav-key="parent" data-tab-target="tab-parent" data-scroll-target="panel-parent">
+            <span class="drawer-nav-icon" aria-hidden="true">🏠</span>
+            <span>Parent Demo Replay</span>
+          </button>
+          <button class="drawer-nav-item" type="button" data-nav-key="clinician" data-tab-target="tab-clinician" data-scroll-target="panel-clinician">
+            <span class="drawer-nav-icon" aria-hidden="true">📋</span>
+            <span>Clinician Demo Replay</span>
+          </button>
+          <button class="drawer-nav-item" type="button" data-nav-key="compare" data-tab-target="tab-live" data-scroll-target="panel-live">
+            <span class="drawer-nav-icon" aria-hidden="true">⚖️</span>
+            <span>Compare &amp; Live Input</span>
+          </button>
+          <button class="drawer-nav-item" type="button" data-nav-key="about" data-tab-target="tab-about" data-scroll-target="panel-about">
+            <span class="drawer-nav-icon" aria-hidden="true">ℹ️</span>
+            <span>About</span>
+          </button>
+        </div>
+      </nav>
+    </aside>
 
     <main class="page-shell">
       <div class="safety-banner" role="note">
@@ -90,14 +211,14 @@
         </div>
       </section>
 
-      <nav class="tabs" role="tablist" aria-label="Dashboard sections">
+      <nav class="tabs" role="tablist" aria-label="Dashboard sections" hidden>
         <button id="tab-parent" class="tab-button" type="button" role="tab" aria-selected="true" aria-controls="panel-parent">Parent view</button>
         <button id="tab-clinician" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-clinician" tabindex="-1">Clinician view</button>
         <button id="tab-live" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-live" tabindex="-1">Compare</button>
         <button id="tab-evaluation" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-evaluation" tabindex="-1">Results</button>
         <button id="tab-realtime" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-realtime" tabindex="-1">Live monitoring</button>
         <button id="tab-predictions" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-predictions" tabindex="-1">Predictions</button>
-        <button id="tab-assistant" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-assistant" tabindex="-1">AI Assistant</button>
+        <button id="tab-assistant" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-assistant" tabindex="-1">Jarvis</button>
         <button id="tab-profiles" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-profiles" tabindex="-1">Child profiles</button>
         <button id="tab-analytics" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-analytics" tabindex="-1">Analytics &amp; Reports</button>
         <button id="tab-operations" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="panel-operations" tabindex="-1">Alerts &amp; Devices</button>
@@ -505,7 +626,7 @@
           <div>
             <p class="eyebrow">REAL-TIME SYNCHRONIZATION</p>
             <div class="title-row">
-              <h1>Enhanced live monitoring</h1>
+              <h1>Live Monitoring Dashboard</h1>
               <span id="rt-data-source" class="data-source-badge">No data yet</span>
               <span id="rt-device-badge" class="device-badge device-nodata">No data received</span>
             </div>
@@ -514,20 +635,24 @@
         </div>
 
         <div id="rt-auth-required" class="inline-error" hidden>
-          Please sign in with your parent account to view real-time child health streams.
+          Please sign in with a parent or clinical account to view real-time child health streams.
         </div>
 
-        <section class="card controls-card" aria-label="Unified simulation playback">
+        <section id="rt-simulation-card" class="card controls-card" aria-label="Unified simulation playback">
           <div class="card-heading">
             <div>
-              <h2>Unified 10-child real-time simulation</h2>
+              <h2>Unified 10-Child Real-Time Simulation</h2>
               <p id="sim-status-text" class="state-message">Simulation status loading…</p>
             </div>
-            <span class="simulated-tag">SIMULATED STREAM</span>
+            <div class="sim-pill-row">
+              <span id="sim-state-badge" class="sim-state-pill is-stopped">Stopped</span>
+              <span class="simulated-tag">SIMULATED STREAM</span>
+            </div>
           </div>
           <div class="button-row">
             <button id="sim-start-btn" class="button button-primary btn-xs" type="button">Start / Resume</button>
             <button id="sim-pause-btn" class="button button-secondary btn-xs" type="button">Pause</button>
+            <button id="sim-stop-btn" class="button button-secondary btn-xs" type="button">Stop</button>
             <button id="sim-step-btn" class="button button-secondary btn-xs" type="button">Step +1</button>
             <button id="sim-jump-fever-btn" class="button button-secondary btn-xs" type="button">Jump to Fever Window</button>
             <button id="sim-reset-btn" class="button button-secondary btn-xs" type="button">Reset</button>
@@ -541,30 +666,58 @@
               </select>
             </label>
           </div>
+          <p id="sim-action-feedback" class="state-message" role="status"></p>
+          <p class="field-help">Click any child profile below to view and animate its live temperature trend graph.</p>
           <div id="sim-cohort-grid" class="sim-cohort-grid"></div>
         </section>
 
-        <section class="card controls-card">
-          <div class="mon-form-grid">
-            <label>Child profile
-              <select id="rt-child-select"><option value="">Select child…</option></select>
-            </label>
-            <label>Submit test / live temperature (C)
-              <input id="rt-ingest-temp" type="number" min="34" max="42" step="0.1" placeholder="36.8">
-            </label>
-            <label>Data source
-              <select id="rt-ingest-source">
-                <option value="test">Test input</option>
-                <option value="thermometer_manual">Manual thermometer</option>
-                <option value="device">Device</option>
-                <option value="script">Script</option>
-              </select>
-            </label>
+        <section id="rt-chart-card" class="card chart-card rt-chart-card">
+          <div class="card-heading rt-chart-head">
             <div>
-              <button id="rt-ingest-btn" class="button button-primary" type="button">Send reading</button>
+              <div class="title-row">
+                <h2 id="rt-chart-heading">Live Temperature Trend</h2>
+                <span class="simulated-tag">SIMULATED</span>
+              </div>
+              <p id="rt-chart-meta" class="state-message">Updates automatically via WebSocket.</p>
+            </div>
+            <div class="rt-chart-head-controls">
+              <label class="rt-child-inline">Child profile
+                <select id="rt-child-select"><option value="">Select child…</option></select>
+              </label>
+              <div id="rt-range-controls" class="rt-range-group" role="group" aria-label="Time range">
+                <button class="button button-secondary btn-xs rt-range-btn is-active" type="button" data-range="6h" aria-pressed="true">Last 6 Hours</button>
+                <button class="button button-secondary btn-xs rt-range-btn" type="button" data-range="12h" aria-pressed="false">Last 12 Hours</button>
+                <button class="button button-secondary btn-xs rt-range-btn" type="button" data-range="24h" aria-pressed="false">Last 24 Hours</button>
+                <button class="button button-secondary btn-xs rt-range-btn" type="button" data-range="7d" aria-pressed="false">Last 7 Days</button>
+                <button class="button button-secondary btn-xs rt-range-btn" type="button" data-range="all" aria-pressed="false">All Data</button>
+              </div>
             </div>
           </div>
-          <p id="rt-ingest-status" class="state-message" role="status"></p>
+          <div class="chart-wrap rt-chart-wrap">
+            <canvas id="rt-live-chart" role="img" aria-label="Real-time child temperature trend"></canvas>
+          </div>
+          <div id="rt-series-controls" class="rt-series-toggles" role="group" aria-label="Toggle chart series">
+            <label class="rt-series-pill">
+              <input id="rt-toggle-actual" type="checkbox" data-series-idx="0" checked>
+              <span class="rt-swatch rt-swatch-actual" aria-hidden="true"></span>
+              <span>Observed temperature</span>
+            </label>
+            <label class="rt-series-pill">
+              <input id="rt-toggle-expected" type="checkbox" data-series-idx="1" checked>
+              <span class="rt-swatch rt-swatch-expected" aria-hidden="true"></span>
+              <span>Expected baseline</span>
+            </label>
+            <label class="rt-series-pill">
+              <input id="rt-toggle-limit" type="checkbox" data-series-idx="2" checked>
+              <span class="rt-swatch rt-swatch-limit" aria-hidden="true"></span>
+              <span>Personalized limit band</span>
+            </label>
+            <label class="rt-series-pill">
+              <input id="rt-toggle-fixed" type="checkbox" data-series-idx="4" checked>
+              <span class="rt-swatch rt-swatch-fixed" aria-hidden="true"></span>
+              <span>Fixed 38 °C rule</span>
+            </label>
+          </div>
         </section>
 
         <div id="rt-stale-warning" class="stale-warning" role="alert" hidden>
@@ -573,13 +726,13 @@
 
         <section class="mon-grid-3">
           <article class="card">
-            <h2>Current / Last valid reading</h2>
+            <h2>Current / Last Valid Reading</h2>
             <div id="rt-status-badge" class="parent-status-badge"></div>
             <div class="parent-temperature"><strong id="rt-temp-value">—</strong><span>C</span></div>
             <p id="rt-temp-freshness" class="state-message">Waiting for reading…</p>
           </article>
           <article class="card">
-            <h2>Reading metadata</h2>
+            <h2>Reading Metadata</h2>
             <dl class="reading-details">
               <div><dt>Last valid timestamp</dt><dd id="rt-last-ts">—</dd></div>
               <div><dt>Expected baseline</dt><dd id="rt-expected">—</dd></div>
@@ -588,7 +741,7 @@
             </dl>
           </article>
           <article class="card">
-            <h2>Device &amp; baseline status</h2>
+            <h2>Device &amp; Baseline Status</h2>
             <dl class="reading-details">
               <div><dt>Device</dt><dd id="rt-device-id">—</dd></div>
               <div><dt>Connectivity</dt><dd id="rt-device-status">—</dd></div>
@@ -597,18 +750,6 @@
             </dl>
           </article>
         </section>
-
-        <section class="card chart-card">
-          <div class="card-heading">
-            <div>
-              <h2>Live temperature trend</h2>
-              <p id="rt-chart-meta" class="state-message">Updates automatically via WebSocket.</p>
-            </div>
-          </div>
-          <div class="chart-wrap">
-            <canvas id="rt-live-chart" role="img" aria-label="Real-time child temperature trend"></canvas>
-          </div>
-        </section>
       </section>
 
       <section id="panel-predictions" class="tab-panel" role="tabpanel" aria-labelledby="tab-predictions" hidden>
@@ -616,7 +757,7 @@
           <div>
             <p class="eyebrow">EXPERIMENTAL FORECASTING</p>
             <div class="title-row">
-              <h1>Fever episode prediction</h1>
+              <h1>Fever Episode Prediction</h1>
               <span class="simulated-tag">EXPERIMENTAL · NOT CLINICAL</span>
             </div>
           </div>
@@ -641,12 +782,17 @@
             </label>
             <button id="pred-refresh-btn" class="button button-primary" type="button">Update forecast</button>
           </div>
+          <div id="pred-loading" class="pred-loading" role="status" hidden>
+            <span class="pred-spinner" aria-hidden="true"></span>
+            <span>Computing chronological fever episode prediction &amp; trajectory…</span>
+          </div>
           <p id="pred-status-msg" class="state-message" role="status"></p>
         </section>
 
+        <div id="pred-results-wrap" class="pred-results-wrap">
         <section class="mon-grid-3">
           <article class="card">
-            <h2>Selected child risk</h2>
+            <h2>Selected Child Risk</h2>
             <div id="pred-risk-badge" class="parent-status-badge"></div>
             <div class="parent-temperature"><strong id="pred-risk-percent">—</strong><span>%</span></div>
             <dl class="reading-details">
@@ -657,25 +803,31 @@
             </dl>
           </article>
           <article class="card">
-            <h2>Contributing factors</h2>
+            <h2>Contributing Factors</h2>
             <ul id="pred-factors-list" class="alert-list"></ul>
             <p id="pred-hist-compare" class="state-message"></p>
           </article>
           <article class="card">
-            <h2>Chronological validation</h2>
+            <h2>Chronological Validation</h2>
             <div id="pred-validation-summary" class="state-message">Sign in to inspect validation metrics.</div>
           </article>
         </section>
 
         <section class="card chart-card">
-          <h2>Predicted temperature trajectory</h2>
+          <div class="card-heading">
+            <div>
+              <h2>Predicted Temperature Trajectory</h2>
+              <p class="field-help">Damped deviation forecast with shaded calibration uncertainty band and 38.0 °C threshold.</p>
+            </div>
+            <span class="simulated-tag">FORECAST</span>
+          </div>
           <div class="chart-wrap">
             <canvas id="pred-trajectory-chart" role="img" aria-label="Predicted temperature trajectory and uncertainty interval"></canvas>
           </div>
         </section>
 
         <section class="card table-card">
-          <h2>Cohort prediction overview</h2>
+          <h2>Cohort Prediction Overview</h2>
           <div class="table-scroll">
             <table>
               <thead>
@@ -693,16 +845,38 @@
             </table>
           </div>
         </section>
+        </div>
       </section>
 
       <section id="panel-assistant" class="tab-panel" role="tabpanel" aria-labelledby="tab-assistant" hidden>
         <div class="section-heading">
           <div>
-            <p class="eyebrow">MULTILINGUAL VOICE ASSISTANT</p>
-            <h1>AI health monitoring assistant</h1>
+            <p class="eyebrow">JARVIS · MULTILINGUAL HEALTH ASSISTANT</p>
+            <h1>Jarvis AI Assistant</h1>
           </div>
-          <p class="section-description">Ask about all 10 children, baseline comparisons, predictions, and alerts using live backend records.</p>
+          <p class="section-description">Ask Jarvis about all 10 children, baseline comparisons, predictions, and alerts using live backend records.</p>
         </div>
+
+        <section id="jarvis-hero-card" class="card jarvis-hero-card" aria-label="JARVIS assistant profile">
+          <div class="jarvis-hero-layout">
+            <div class="jarvis-avatar-stage">
+              <div id="jarvis-hero-avatar-ring" class="jarvis-avatar-ring">
+                <img src="icons/jarvis-ai.png" alt="JARVIS futuristic AI assistant" class="jarvis-avatar-img">
+              </div>
+              <span id="jarvis-online-dot" class="jarvis-status-dot jarvis-hero-dot is-offline" aria-hidden="true"></span>
+            </div>
+            <div class="jarvis-hero-copy">
+              <div class="jarvis-hero-badges">
+                <span class="jarvis-tag">JARVIS AI · MONITORING CORE</span>
+                <span class="jarvis-status-pill">
+                  <span id="jarvis-online-text">Offline · Sign in to activate</span>
+                </span>
+              </div>
+              <h2>Intelligent Child Health Monitoring Companion</h2>
+              <p>Hello! I'm JARVIS. I summarize real-time temperature trends across all 10 children, compare readings against personal baselines, explain active alerts, and review experimental fever predictions using live backend records. Monitoring support only — not a medical diagnosis.</p>
+            </div>
+          </div>
+        </section>
 
         <section class="card controls-card">
           <div class="filter-row">
@@ -716,7 +890,7 @@
                 <option value="fr">Français (fr-FR)</option>
               </select>
             </label>
-            <button id="ai-mic-btn" class="button button-secondary" type="button">🎤 Start voice input</button>
+            <button id="ai-mic-btn" class="button button-secondary" type="button">✦ Start voice input</button>
             <button id="ai-stop-speech-btn" class="button button-secondary" type="button">⏹ Stop speech</button>
             <label class="checkbox-label">
               <input id="ai-tts-toggle" type="checkbox" checked>
@@ -733,12 +907,32 @@
           </div>
         </section>
 
-        <section class="card">
-          <h2>Conversation</h2>
-          <div id="ai-chat-log" class="ai-chat-log" aria-live="polite"></div>
+        <section class="card jarvis-chat-card">
+          <div id="jarvis-chat-header" class="jarvis-chat-header">
+            <div class="jarvis-chat-identity">
+              <div class="jarvis-avatar-ring-sm">
+                <img src="icons/jarvis-ai.png" alt="JARVIS avatar" class="jarvis-chat-header-img">
+                <span id="jarvis-header-dot" class="jarvis-status-dot is-offline" aria-hidden="true"></span>
+              </div>
+              <div>
+                <h2 class="jarvis-chat-title">JARVIS Conversation</h2>
+                <p id="jarvis-chat-status" class="jarvis-chat-subtitle">Sign in (or Demo Sign In) to query live records</p>
+              </div>
+            </div>
+            <span id="jarvis-lang-pill" class="jarvis-lang-pill">EN</span>
+          </div>
+          <div id="ai-chat-log" class="ai-chat-log" aria-live="polite">
+            <div id="jarvis-empty-state" class="jarvis-empty-state">
+              <div class="jarvis-empty-avatar-ring">
+                <img src="icons/jarvis-ai.png" alt="JARVIS AI greeting" class="jarvis-empty-img">
+              </div>
+              <h3>Ask JARVIS about child health monitoring</h3>
+              <p>Select a quick question above or type below in any of the 6 supported languages to inspect real-time readings, alerts, or predictions.</p>
+            </div>
+          </div>
           <form id="ai-chat-form" class="ai-chat-form">
-            <input id="ai-query-input" type="text" maxlength="500" placeholder="Ask about children, alerts, baselines, or predictions…" required>
-            <button class="button button-primary" type="submit">Ask assistant</button>
+            <input id="ai-query-input" type="text" maxlength="500" placeholder="Ask JARVIS about children, alerts, baselines, or predictions…" required>
+            <button id="ai-submit-btn" class="button button-primary" type="submit">Ask JARVIS</button>
           </form>
         </section>
       </section>
@@ -747,13 +941,13 @@
         <div class="section-heading">
           <div>
             <p class="eyebrow">FAMILY &amp; PROFILES</p>
-            <h1>Child profiles</h1>
+            <h1>Child Profiles</h1>
           </div>
           <p class="section-description">Manage linked children, baselines, co-parents, devices, and recent readings.</p>
         </div>
 
         <section class="card controls-card">
-          <h2>Add or link a child profile</h2>
+          <h2>Add or Link a Child Profile</h2>
           <form id="profile-create-form" class="mon-form-grid">
             <label>Child ID
               <input id="pf-new-id" type="text" maxlength="30" pattern="[A-Za-z0-9_]+" placeholder="child_maya" required>
@@ -836,12 +1030,12 @@
         <div class="section-heading">
           <div>
             <p class="eyebrow">TRENDS &amp; REPORTING</p>
-            <h1>Health analytics &amp; PDF reports</h1>
+            <h1>Health Analytics &amp; PDF Reports</h1>
           </div>
-          <p class="section-description">Daily, weekly, and monthly temperature trends, distributions, and downloadable reports.</p>
+          <p class="section-description">Daily, weekly, and monthly temperature trends, distributions, and downloadable reports with live preview.</p>
         </div>
 
-        <section class="card controls-card">
+        <section id="an-reports-card" class="card controls-card">
           <div class="filter-row">
             <label>Child
               <select id="an-child-select"><option value="">Select child…</option></select>
@@ -849,6 +1043,7 @@
             <label>Grouping
               <select id="an-period-select">
                 <option value="daily">Daily</option>
+                <option value="hourly">Hourly (24h)</option>
                 <option value="weekly">Weekly</option>
                 <option value="monthly">Monthly</option>
               </select>
@@ -860,23 +1055,34 @@
               <input id="an-end-date" type="date">
             </label>
             <button id="an-load-btn" class="button button-primary" type="button">Apply filters</button>
-            <button id="an-pdf-btn" class="button button-secondary" type="button">Download PDF report</button>
+            <button id="an-pdf-btn" class="button button-secondary" type="button">Preview &amp; Download PDF</button>
+          </div>
+          <div id="an-range-presets" class="an-preset-row" role="group" aria-label="Analytics range presets">
+            <button class="button button-secondary btn-xs an-preset-btn is-active" type="button" data-an-preset="all">All Time</button>
+            <button class="button button-secondary btn-xs an-preset-btn" type="button" data-an-preset="24h">Last 24 Hours</button>
+            <button class="button button-secondary btn-xs an-preset-btn" type="button" data-an-preset="weekly">Weekly</button>
+            <button class="button button-secondary btn-xs an-preset-btn" type="button" data-an-preset="monthly">Monthly</button>
           </div>
           <p id="an-status" class="state-message" role="status"></p>
         </section>
 
+        <div id="an-empty-state" class="card state-message" hidden>No temperature readings or alerts recorded for this child in the selected date range. Try choosing All Time or another child.</div>
+
         <section class="mon-grid-2">
           <article class="card">
-            <h2>Temperature trend (avg / min / max)</h2>
+            <div class="card-heading">
+              <h2>Temperature Trend (Avg / Min / Max)</h2>
+              <span class="simulated-tag">SIMULATED</span>
+            </div>
             <div class="chart-wrap"><canvas id="an-trend-chart" role="img" aria-label="Temperature trend analytics chart"></canvas></div>
           </article>
           <article class="card">
-            <h2>Health-status distribution</h2>
+            <h2>Health-Status Distribution</h2>
             <div class="chart-wrap"><canvas id="an-status-chart" role="img" aria-label="Health status distribution chart"></canvas></div>
           </article>
         </section>
         <section class="card">
-          <h2>Reading &amp; alert frequency</h2>
+          <h2>Reading &amp; Alert Frequency</h2>
           <div class="chart-wrap"><canvas id="an-frequency-chart" role="img" aria-label="Reading and alert frequency chart"></canvas></div>
         </section>
       </section>
@@ -885,12 +1091,40 @@
         <div class="section-heading">
           <div>
             <p class="eyebrow">OPERATIONS &amp; VALIDATION</p>
-            <h1>Alerts, devices &amp; data quality</h1>
+            <h1>Alerts, Devices &amp; Data Quality</h1>
           </div>
           <p class="section-description">Acknowledge or resolve alerts, inspect device connectivity, and review validation outcomes.</p>
         </div>
 
-        <section class="card table-card">
+        <section id="ops-notification-controls" class="card controls-card" aria-label="Notification and automation controls">
+          <div class="card-heading">
+            <div>
+              <h2>Push notification &amp; automation controls</h2>
+              <p id="ops-notif-control-status" class="state-message">Sign in to manage simulation playback, automatic alerts, cooldowns, and send an instant Firebase demo notification to linked mobile devices.</p>
+            </div>
+            <span id="ops-auto-notif-pill" class="data-source-badge">Auto push: Checking…</span>
+          </div>
+          <div class="ops-demo-cta-bar">
+            <div class="ops-demo-cta-copy">
+              <strong>Mobile Push Verification</strong>
+              <span>Triggers a real Firebase Cloud Messaging demo push to all linked parent mobile devices and opens the Alerts tab on tap.</span>
+            </div>
+            <button id="ops-demo-notif-btn" class="button button-primary ops-demo-cta" type="button">Send Demo Notification to Mobile</button>
+          </div>
+          <div class="button-row" style="margin-bottom: 12px;">
+            <button id="ops-sim-start-btn" class="button button-secondary btn-xs" type="button">Start Simulation</button>
+            <button id="ops-sim-pause-btn" class="button button-secondary btn-xs" type="button">Pause Simulation</button>
+            <button id="ops-auto-notif-enable-btn" class="button button-secondary btn-xs" type="button">Enable Automatic Notifications</button>
+            <button id="ops-auto-notif-disable-btn" class="button button-secondary btn-xs" type="button">Disable Automatic Notifications</button>
+            <label class="sim-speed-inline">Cooldown (min)
+              <input id="ops-cooldown-input" type="number" min="0" max="1440" step="1" value="30" style="width: 78px;">
+            </label>
+            <button id="ops-cooldown-save-btn" class="button button-secondary btn-xs" type="button">Save Cooldown</button>
+          </div>
+          <p id="ops-demo-notif-status" class="state-message" role="status"></p>
+        </section>
+
+        <section id="ops-alerts-section" class="card table-card">
           <div class="card-heading">
             <h2>Alert management</h2>
             <div class="filter-row">
@@ -924,7 +1158,7 @@
           </div>
         </section>
 
-        <section class="card table-card">
+        <section id="ops-devices-section" class="card table-card">
           <h2>Device management</h2>
           <form id="ops-device-form" class="mon-form-grid">
             <label>Device ID
@@ -1011,7 +1245,7 @@
           <div>
             <p class="eyebrow">PROJECT INFORMATION</p>
             <div class="title-row">
-              <h1>About this demonstration</h1>
+              <h1>About This Demonstration</h1>
               <span class="data-source-badge"></span>
             </div>
           </div>
@@ -1019,13 +1253,13 @@
         <div class="about-grid">
           <article class="card"><h2>Problem</h2><p>Temperature patterns differ from child to child. This demonstration explores how a personal baseline compares with one fixed temperature rule on generated readings.</p></article>
           <article class="card"><h2>Method</h2><p>Per-child baseline: time-of-day sine and cosine fitted on the first 7 healthy days. Personalized detector: z-score plus rate of rise. Fixed rule: 38.0 C.</p></article>
-          <article class="card"><h2>Safety rules of the advice module</h2><p>Advice is only added after a detector state is produced. It is template or safety-checked text, never a diagnosis or treatment dose.</p></article>
+          <article class="card"><h2>Safety Rules of the Advice Module</h2><p>Advice is only added after a detector state is produced. It is template or safety-checked text, never a diagnosis or treatment dose.</p></article>
           <article class="card"><h2>Limitations</h2><p>Simulated data, single signal, thresholds tuned on simulated data, not clinically validated. This is not a medical device and does not provide medical advice.</p></article>
           <article class="card"><h2>Team</h2><p>Smart Child Health Monitor project team.</p></article>
-          <article class="card"><h2>Sensor input (pilot)</h2><p>For consented pseudonymous pilot data only.</p><button id="open-sensor-input" class="button button-secondary" type="button">Open sensor input</button></article>
+          <article class="card"><h2>Sensor Input (Pilot)</h2><p>For consented pseudonymous pilot data only.</p><button id="open-sensor-input" class="button button-secondary" type="button">Open sensor input</button></article>
         </div>
         <section class="card pipeline-card" aria-label="System pipeline">
-          <h2>System pipeline</h2>
+          <h2>System Pipeline</h2>
           <div class="pipeline-flow" role="list">
             <span role="listitem">Simulated or real data</span><b aria-hidden="true">→</b>
             <span role="listitem">Baseline</span><b aria-hidden="true">→</b>
@@ -1037,20 +1271,113 @@
           </div>
         </section>
       </section>
+
+      <section id="panel-settings" class="tab-panel" role="tabpanel" aria-label="Settings" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">SYSTEM MANAGEMENT</p>
+            <h1>Settings &amp; Profile</h1>
+          </div>
+          <p class="section-description">Manage dashboard theme preference, account session, and quick links to push notification controls.</p>
+        </div>
+
+        <div class="mon-grid-3">
+          <article class="card">
+            <h2>Account &amp; Profile</h2>
+            <p id="settings-account-summary" class="state-message">Not signed in. Sign in to sync live child profiles, predictions, and mobile push tokens.</p>
+            <p id="settings-ws-summary" class="state-message">WebSocket: Offline</p>
+            <div class="button-row">
+              <button id="settings-auth-btn" class="button button-primary" type="button">Sign in / Switch account</button>
+            </div>
+          </article>
+
+          <article class="card">
+            <h2>Appearance &amp; Display</h2>
+            <div class="modal-form">
+              <label>Color theme preference
+                <select id="settings-theme-select">
+                  <option value="system">Auto (Follow system)</option>
+                  <option value="light">Light mode</option>
+                  <option value="dark">Dark mode</option>
+                </select>
+              </label>
+              <label class="checkbox-label" style="grid-column: auto;">
+                <input id="settings-presentation-toggle" type="checkbox">
+                Presentation mode (larger text &amp; chart labels)
+              </label>
+            </div>
+          </article>
+
+          <article class="card">
+            <h2>Mobile Push &amp; Alerts</h2>
+            <p id="settings-push-summary" class="state-message">Push automation status loads after signing in.</p>
+            <div class="button-row">
+              <button id="settings-open-notif-btn" class="button button-secondary" type="button">Open Push Notification Controls</button>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="panel-upcoming" class="tab-panel" role="tabpanel" aria-label="Upcoming features" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">ROADMAP &amp; PLANNED CAPABILITIES</p>
+            <h1>Upcoming Features</h1>
+          </div>
+          <p class="section-description">Planned capabilities on our product roadmap. Items below are marked Planned and are not active yet.</p>
+        </div>
+
+        <div class="about-grid">
+          <article class="card">
+            <div class="card-heading">
+              <h2>Multi-Symptom Assessment</h2>
+              <span class="simulated-tag">PLANNED</span>
+            </div>
+            <p>Structured tracking of hydration, lethargy, cough, and medication timings alongside continuous temperature curves.</p>
+          </article>
+          <article class="card">
+            <div class="card-heading">
+              <h2>AI Pattern &amp; Risk Forecasting 2.0</h2>
+              <span class="simulated-tag">PLANNED</span>
+            </div>
+            <p>Multi-day recovery trajectories and personalized alert threshold tuning summaries across sibling profiles.</p>
+          </article>
+          <article class="card">
+            <div class="card-heading">
+              <h2>Doctor Export &amp; Telehealth Packet</h2>
+              <span class="simulated-tag">PLANNED</span>
+            </div>
+            <p>One-click clinician handoff summaries combining annotated fever timelines, baselines, and resolved alerts.</p>
+          </article>
+          <article class="card">
+            <div class="card-heading">
+              <h2>Wearable BLE Continuous Patch Sync</h2>
+              <span class="simulated-tag">PLANNED</span>
+            </div>
+            <p>Direct Bluetooth Low Energy wearable patch pairing for continuous low-power background synchronization.</p>
+          </article>
+        </div>
+      </section>
     </main>
     <div id="auth-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" hidden>
       <div class="modal-card">
         <div class="modal-header">
-          <h2 id="auth-modal-title">Parent account sign in</h2>
+          <h2 id="auth-modal-title">Account Sign In</h2>
           <button id="auth-close-btn" class="button button-secondary btn-xs" type="button">Close</button>
         </div>
         <div class="modal-tabs">
           <button id="auth-mode-login" class="button button-primary btn-xs" type="button">Sign in</button>
           <button id="auth-mode-register" class="button button-secondary btn-xs" type="button">Register</button>
-          <button id="auth-mode-demo" class="button button-secondary btn-xs" type="button" hidden>Demo mode (Dev)</button>
+          <button id="auth-mode-demo" class="button button-secondary btn-xs" type="button" hidden>Demo sign in (Dev)</button>
         </div>
-        <p id="auth-demo-note" class="state-message" hidden>Development-only demo sign-in: enter any valid email and non-empty password to link all 10 simulated children.</p>
+        <p id="auth-demo-note" class="state-message" hidden>Development-only demo sign-in: choose Parent or Clinical, enter any valid email and any non-empty password to link all 10 simulated children.</p>
         <form id="auth-form" class="modal-form">
+          <label id="auth-role-wrap" hidden>Account role
+            <select id="auth-role">
+              <option value="parent">Parent</option>
+              <option value="clinician">Clinical (Clinician)</option>
+            </select>
+          </label>
           <label id="auth-name-wrap" hidden>Full name
             <input id="auth-name" type="text" autocomplete="name" placeholder="Parent Name">
           </label>
@@ -1058,7 +1385,7 @@
             <input id="auth-email" type="email" autocomplete="email" required placeholder="parent@example.com">
           </label>
           <label>Password
-            <input id="auth-password" type="password" autocomplete="current-password" required minlength="8" placeholder="At least 8 characters">
+            <input id="auth-password" type="password" autocomplete="current-password" required minlength="1" placeholder="Any password in Demo mode">
           </label>
           <label id="auth-children-wrap" hidden>Initial child IDs (comma-separated, optional)
             <input id="auth-children" type="text" placeholder="live_1, child_maya">
@@ -1068,7 +1395,33 @@
         </form>
       </div>
     </div>
-    <button id="assistant-fab" class="button button-primary assistant-fab" type="button" aria-label="Open AI Voice Assistant">🎤 AI Assistant</button>
+
+    <div id="report-preview-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="report-preview-title" hidden>
+      <div class="modal-card report-preview-modal-card">
+        <div class="modal-header">
+          <div>
+            <h2 id="report-preview-title">Health Report Preview</h2>
+            <p id="report-preview-meta" class="state-message">Preparing PDF preview…</p>
+          </div>
+          <button id="report-preview-close-btn" class="button button-secondary btn-xs" type="button">Close</button>
+        </div>
+        <div class="report-preview-body">
+          <iframe id="report-preview-frame" class="report-preview-frame" title="Health Report PDF Preview"></iframe>
+        </div>
+        <div class="button-row report-preview-actions">
+          <button id="report-preview-download-btn" class="button button-primary" type="button" disabled>Download PDF</button>
+          <button id="report-preview-print-btn" class="button button-secondary" type="button" disabled>Print Preview</button>
+          <button id="report-preview-dismiss-btn" class="button button-secondary" type="button">Dismiss</button>
+        </div>
+      </div>
+    </div>
+    <button id="assistant-fab" class="button button-primary assistant-fab" type="button" aria-label="Open Jarvis AI Assistant">
+      <span class="jarvis-fab-avatar-wrap" aria-hidden="true">
+        <img class="jarvis-fab-avatar" src="icons/jarvis-ai.png" alt="">
+        <span id="jarvis-fab-dot" class="jarvis-status-dot is-offline"></span>
+      </span>
+      <span>Jarvis</span>
+    </button>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   </body>
 </html>

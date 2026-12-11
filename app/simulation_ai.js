@@ -55,9 +55,16 @@ function activateTab(tabId) {
 function renderSimulationStatus(status) {
   if (!status) return;
   const globalBadge = document.querySelector("#sim-global-badge");
-  const stateWord = status.running ? (status.paused ? "Paused" : "Running") : "Stopped";
+  const isRunning = Boolean(status.running && !status.paused);
+  const isPaused = Boolean(status.running && status.paused);
+  const stateWord = isRunning ? "Running" : isPaused ? "Paused" : "Stopped";
   if (globalBadge) {
     globalBadge.textContent = `Simulated (${stateWord} · ${status.speed}x · tick ${status.ticks_processed})`;
+  }
+  const stateBadge = document.querySelector("#sim-state-badge");
+  if (stateBadge) {
+    stateBadge.textContent = stateWord;
+    stateBadge.className = `sim-state-pill ${isRunning ? "is-running" : isPaused ? "is-paused" : "is-stopped"}`;
   }
   const statusEl = document.querySelector("#sim-status-text");
   if (statusEl) {
@@ -66,6 +73,22 @@ function renderSimulationStatus(status) {
       + `(every ${status.tick_interval_seconds}s) · Slot: ${status.current_sim_slot || "—"} · `
       + `Ticks: ${status.ticks_processed} · Alerts: ${status.alerts_generated}`;
   }
+
+  const startBtn = document.querySelector("#sim-start-btn");
+  const pauseBtn = document.querySelector("#sim-pause-btn");
+  const stopBtn = document.querySelector("#sim-stop-btn");
+  const stepBtn = document.querySelector("#sim-step-btn");
+  if (startBtn) {
+    startBtn.disabled = isRunning;
+    startBtn.textContent = isPaused ? "Resume" : "Start / Resume";
+  }
+  if (pauseBtn) pauseBtn.disabled = !isRunning;
+  if (stopBtn) stopBtn.disabled = !status.running;
+  if (stepBtn) {
+    stepBtn.disabled = isRunning;
+    stepBtn.title = isRunning ? "Pause simulation before stepping manually" : "Advance simulation by one step";
+  }
+
   const speedSelect = document.querySelector("#sim-speed-select");
   if (speedSelect && [...speedSelect.options].some((o) => Number(o.value) === Number(status.speed))) {
     speedSelect.value = String(status.speed);
@@ -75,10 +98,12 @@ function renderSimulationStatus(status) {
 function renderCohortGrid(children) {
   const grid = document.querySelector("#sim-cohort-grid");
   if (!grid) return;
+  const activeChildId = document.querySelector("#rt-child-select")?.value || simAiState.selectedChildId;
   grid.replaceChildren();
   for (const child of children) {
     const tile = document.createElement("article");
-    tile.className = "sim-child-tile";
+    tile.className = `sim-child-tile${child.child_id === activeChildId ? " is-selected" : ""}`;
+    tile.dataset.childId = child.child_id;
     tile.tabIndex = 0;
 
     const head = document.createElement("div");
@@ -106,16 +131,24 @@ function renderCohortGrid(children) {
     }
 
     tile.append(head, temp, sub);
-    tile.addEventListener("click", () => {
-      const rtSelect = document.querySelector("#rt-child-select");
-      if (rtSelect) {
-        rtSelect.value = child.child_id;
-        rtSelect.dispatchEvent(new Event("change"));
+    const selectTile = () => {
+      for (const el of grid.querySelectorAll(".sim-child-tile")) {
+        el.classList.toggle("is-selected", el === tile);
       }
+      simAiState.selectedChildId = child.child_id;
       const predSelect = document.querySelector("#pred-child-select");
       if (predSelect) {
         predSelect.value = child.child_id;
-        simAiState.selectedChildId = child.child_id;
+      }
+      window.dispatchEvent(new CustomEvent("schm-select-child", {
+        detail: { childId: child.child_id, animate: true, scrollToChart: true },
+      }));
+    };
+    tile.addEventListener("click", selectTile);
+    tile.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        selectTile();
       }
     });
     grid.append(tile);
@@ -161,40 +194,72 @@ function renderTrajectoryChart(prediction) {
   const palette = getChartPalette();
   const points = prediction?.trajectory || [];
   const labels = points.map((p) => `+${p.hours_ahead}h`);
+  const trajShadePlugin = {
+    id: "trajFeverZone",
+    beforeDatasetsDraw(instance) {
+      const { ctx, chartArea, scales } = instance;
+      if (!chartArea || !scales?.x || !points.length) return;
+      ctx.save();
+      ctx.fillStyle = "rgba(192, 57, 43, 0.10)";
+      const stepW = points.length > 1 ? (chartArea.right - chartArea.left) / (points.length - 1) : 20;
+      for (let i = 0; i < points.length; i += 1) {
+        if (Number(points[i].predicted_temp_c) >= 38.0 || Number(points[i].upper_c) >= 38.0) {
+          const cx = scales.x.getPixelForValue(i);
+          const left = Math.max(chartArea.left, cx - stepW / 2);
+          const right = Math.min(chartArea.right, cx + stepW / 2);
+          ctx.fillRect(left, chartArea.top, Math.max(2, right - left), chartArea.bottom - chartArea.top);
+        }
+      }
+      ctx.restore();
+    },
+  };
   simAiState.trajectoryChart = new Chart(canvas, {
     type: "line",
+    plugins: [trajShadePlugin],
     data: {
       labels,
       datasets: [
         {
-          label: "Predicted trajectory (°C)",
+          label: "Observed / Predicted temp (°C)",
           data: points.map((p) => p.predicted_temp_c),
           borderColor: palette.observed,
-          borderWidth: 2.5,
-          tension: 0.2,
+          backgroundColor: "transparent",
+          borderWidth: 2.2,
+          pointRadius: (ctx) => (Number(ctx.raw) >= 38.0 ? 5 : 0),
+          pointBackgroundColor: palette.fever,
+          pointHoverRadius: 5,
+          tension: 0.18,
         },
         {
-          label: "Upper uncertainty",
-          data: points.map((p) => p.upper_c),
-          borderColor: palette.limit,
-          borderDash: [4, 4],
-          borderWidth: 1,
+          label: "Expected baseline",
+          data: points.map((p) => p.expected_baseline_c),
+          borderColor: palette.expected,
+          borderDash: [6, 4],
+          borderWidth: 1.4,
           pointRadius: 0,
         },
         {
           label: "Lower uncertainty",
           data: points.map((p) => p.lower_c),
           borderColor: palette.limit,
-          borderDash: [4, 4],
+          borderDash: [3, 3],
+          borderWidth: 1,
+          pointRadius: 0,
+        },
+        {
+          label: "Personalized uncertainty band",
+          data: points.map((p) => p.upper_c),
+          borderColor: palette.limit,
+          borderDash: [3, 3],
           borderWidth: 1,
           pointRadius: 0,
           fill: "-1",
-          backgroundColor: "rgba(92,200,193,0.16)",
+          backgroundColor: "rgba(92,200,193,0.18)",
         },
         {
-          label: "Personal baseline (°C)",
-          data: points.map((p) => p.expected_baseline_c),
-          borderColor: palette.expected,
+          label: "Fixed 38 °C rule",
+          data: points.map(() => 38.0),
+          borderColor: palette.fixed,
           borderDash: [6, 4],
           borderWidth: 1.5,
           pointRadius: 0,
@@ -204,10 +269,12 @@ function renderTrajectoryChart(prediction) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { position: "bottom", labels: { color: palette.text } } },
+      animation: { duration: 480, easing: "easeOutQuart" },
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { position: "bottom", labels: { color: palette.text, boxWidth: 14, filter: (item) => item.text !== "Lower uncertainty" } } },
       scales: {
-        x: { grid: { color: palette.grid }, ticks: { color: palette.muted } },
-        y: { grid: { color: palette.grid }, ticks: { color: palette.muted, callback: (v) => `${Number(v).toFixed(1)} C` } },
+        x: { title: { display: true, text: "Forecast horizon", color: palette.muted }, grid: { color: palette.grid }, ticks: { color: palette.muted } },
+        y: { title: { display: true, text: "Temperature (°C)", color: palette.muted }, grid: { color: palette.grid }, ticks: { color: palette.muted, stepSize: 0.5, callback: (v) => `${Number(v).toFixed(1)} °C` } },
       },
     },
   });
@@ -294,13 +361,37 @@ function renderPredictionDetails(prediction, cohortPayload, validationPayload) {
   renderTrajectoryChart(prediction);
 }
 
+let predRequestSeq = 0;
+let predAbortController = null;
+
 async function refreshPredictions() {
   if (!getAccessToken()) return;
   const horizon = Number(document.querySelector("#pred-horizon-select")?.value || 12);
   const childId = document.querySelector("#pred-child-select")?.value || simAiState.selectedChildId;
   const statusMsg = document.querySelector("#pred-status-msg");
+  const loadingEl = document.querySelector("#pred-loading");
+  const wrapEl = document.querySelector("#pred-results-wrap");
+  const refreshBtn = document.querySelector("#pred-refresh-btn");
+
+  predRequestSeq += 1;
+  const mySeq = predRequestSeq;
+  if (predAbortController) predAbortController.abort();
+  predAbortController = new AbortController();
+  const timeoutId = window.setTimeout(() => predAbortController?.abort(), 45000);
+
+  if (loadingEl) loadingEl.hidden = false;
+  if (wrapEl) wrapEl.classList.add("is-loading");
+  if (refreshBtn) {
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = "Predicting…";
+  }
+  if (statusMsg) statusMsg.textContent = `Calculating ${horizon}h fever risk forecast…`;
+
   try {
-    const cohort = await apiRequest(`/api/predictions?horizon_hours=${horizon}`);
+    const cohort = await apiRequest(`/api/predictions?horizon_hours=${horizon}`, {
+      signal: predAbortController.signal,
+    });
+    if (mySeq !== predRequestSeq) return;
     simAiState.predictions = cohort;
     const selected = cohort.children.find((c) => c.child_id === childId) || cohort.children[0] || null;
     renderPredictionDetails(selected, cohort, cohort.validation);
@@ -310,7 +401,74 @@ async function refreshPredictions() {
         : selected?.reason || "Insufficient readings for forecast.";
     }
   } catch (error) {
-    if (statusMsg) statusMsg.textContent = `Prediction unavailable: ${error.message}`;
+    if (mySeq !== predRequestSeq) return;
+    const msg = error.name === "AbortError" ? "Prediction request timed out." : error.message;
+    renderPredictionDetails(
+      {
+        risk_category: "Unavailable",
+        risk_percent: null,
+        threshold_state: "—",
+        predicted_range_c: null,
+        confidence: "unavailable",
+        reason: msg,
+        contributing_factors: [],
+      },
+      null,
+      null
+    );
+    if (statusMsg) statusMsg.textContent = `Prediction unavailable: ${msg}`;
+  } finally {
+    window.clearTimeout(timeoutId);
+    if (mySeq === predRequestSeq) {
+      if (loadingEl) loadingEl.hidden = true;
+      if (wrapEl) wrapEl.classList.remove("is-loading");
+      if (refreshBtn) {
+        refreshBtn.disabled = false;
+        refreshBtn.textContent = "Update forecast";
+      }
+    }
+  }
+}
+
+function updateJarvisPresenceUI(processing = false) {
+  const signedIn = Boolean(getAccessToken());
+  const stateClass = processing ? "is-processing" : signedIn ? "is-online" : "is-offline";
+
+  for (const containerSel of ["#jarvis-hero-card", "#jarvis-chat-header", "#assistant-fab"]) {
+    const el = document.querySelector(containerSel);
+    if (el) el.classList.toggle("is-processing", processing);
+  }
+
+  for (const dotSel of ["#jarvis-online-dot", "#jarvis-header-dot", "#jarvis-fab-dot"]) {
+    const dot = document.querySelector(dotSel);
+    if (dot) {
+      dot.classList.remove("is-online", "is-offline", "is-processing");
+      dot.classList.add(stateClass);
+    }
+  }
+
+  const onlineText = document.querySelector("#jarvis-online-text");
+  if (onlineText) {
+    onlineText.textContent = processing
+      ? "Processing monitoring query…"
+      : signedIn
+        ? "Online · Live backend connected"
+        : "Offline · Sign in to activate";
+  }
+
+  const chatStatus = document.querySelector("#jarvis-chat-status");
+  if (chatStatus) {
+    chatStatus.textContent = processing
+      ? "Querying live readings, alerts, and predictions…"
+      : signedIn
+        ? "Connected to live monitoring records"
+        : "Sign in (or Demo Sign In) to query live records";
+  }
+
+  const langSelect = document.querySelector("#ai-lang-select");
+  const langPill = document.querySelector("#jarvis-lang-pill");
+  if (langSelect && langPill) {
+    langPill.textContent = String(langSelect.value || "en").toUpperCase();
   }
 }
 
@@ -325,11 +483,33 @@ function speakText(text, bcp47) {
 function appendChatBubble(role, text, nav = null, bcp47 = "en-US") {
   const log = document.querySelector("#ai-chat-log");
   if (!log) return;
+  const emptyState = document.querySelector("#jarvis-empty-state");
+  if (emptyState) emptyState.hidden = true;
+
   const box = document.createElement("div");
   box.className = `ai-msg ai-msg-${role}`;
-  const p = document.createElement("div");
-  p.textContent = text;
-  box.append(p);
+
+  const contentWrap = document.createElement("div");
+  contentWrap.className = "ai-msg-content";
+
+  if (role === "bot") {
+    const botRow = document.createElement("div");
+    botRow.className = "ai-msg-bot-row";
+    const avatar = document.createElement("img");
+    avatar.src = "icons/jarvis-ai.png";
+    avatar.alt = "JARVIS";
+    avatar.className = "ai-msg-avatar";
+    const p = document.createElement("div");
+    p.textContent = text;
+    botRow.append(avatar, p);
+    contentWrap.append(botRow);
+  } else {
+    const p = document.createElement("div");
+    p.textContent = text;
+    contentWrap.append(p);
+  }
+
+  box.append(contentWrap);
 
   if (role === "bot") {
     const actions = document.createElement("div");
@@ -368,13 +548,17 @@ function appendChatBubble(role, text, nav = null, bcp47 = "en-US") {
 
 async function submitAssistantQuery(queryText) {
   const statusEl = document.querySelector("#ai-status");
+  const submitBtn = document.querySelector("#ai-submit-btn");
   if (!getAccessToken()) {
+    updateJarvisPresenceUI(false);
     statusEl.textContent = "Please sign in (or use Demo Sign In) to query live child data.";
     return;
   }
   const language = document.querySelector("#ai-lang-select").value;
   const contextChild = document.querySelector("#rt-child-select")?.value || null;
   appendChatBubble("user", queryText);
+  updateJarvisPresenceUI(true);
+  if (submitBtn) submitBtn.disabled = true;
   statusEl.textContent = "Querying live readings, alerts, and predictions…";
   try {
     const res = await apiRequest("/api/assistant/query", {
@@ -394,6 +578,9 @@ async function submitAssistantQuery(queryText) {
     }
   } catch (error) {
     statusEl.textContent = `Assistant error: ${error.message}`;
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+    updateJarvisPresenceUI(false);
   }
 }
 
@@ -433,39 +620,64 @@ function toggleMicrophone() {
   };
   recognition.onend = () => {
     simAiState.recognizing = false;
-    micBtn.textContent = "🎤 Start voice input";
+    micBtn.textContent = "✦ Start voice input";
   };
   simAiState.recognition = recognition;
   recognition.start();
 }
 
 function bindSimulationAndAiControls() {
-  const simAction = async (path, body) => {
+  let simActionBusy = false;
+  const simAction = async (path, body, successLabel) => {
+    const feedbackEl = document.querySelector("#sim-action-feedback");
     if (!getAccessToken()) {
       document.querySelector("#sim-status-text").textContent = "Sign in to control simulation playback.";
+      if (feedbackEl) feedbackEl.textContent = "Sign in first to control simulation playback.";
       return;
     }
+    if (simActionBusy) return;
+    simActionBusy = true;
+    const simButtons = [...document.querySelectorAll("#rt-simulation-card button")];
+    simButtons.forEach((b) => { b.disabled = true; });
     try {
       const res = await apiRequest(path, {
         method: "POST",
         body: body ? JSON.stringify(body) : undefined,
       });
-      renderSimulationStatus(res.status || res);
-      if (path.endsWith("/step")) {
-        document.querySelector("#overview-refresh-btn")?.click();
+      const st = res.status || res;
+      renderSimulationStatus(st);
+      if (feedbackEl) {
+        feedbackEl.textContent = successLabel
+          ? `${successLabel} (slot: ${st.current_sim_slot || "—"}, tick: ${st.ticks_processed}).`
+          : `Updated simulation (${st.current_sim_slot || "—"}).`;
       }
+      window.dispatchEvent(
+        new CustomEvent("schm-sim-updated", {
+          detail: { path, status: st, resetCache: path.endsWith("/reset") || path.endsWith("/jump") },
+        })
+      );
+      document.querySelector("#overview-refresh-btn")?.click();
     } catch (error) {
-      document.querySelector("#sim-status-text").textContent = error.message;
+      if (feedbackEl) feedbackEl.textContent = `Simulation action failed: ${error.message}`;
+      await refreshSimulationStatus();
+    } finally {
+      simActionBusy = false;
+      simButtons.forEach((b) => { b.disabled = false; });
+      await refreshSimulationStatus();
     }
   };
 
-  document.querySelector("#sim-start-btn")?.addEventListener("click", () => void simAction("/api/simulation/start"));
-  document.querySelector("#sim-pause-btn")?.addEventListener("click", () => void simAction("/api/simulation/pause"));
-  document.querySelector("#sim-step-btn")?.addEventListener("click", () => void simAction("/api/simulation/step", { steps: 1 }));
-  document.querySelector("#sim-jump-fever-btn")?.addEventListener("click", () => void simAction("/api/simulation/jump", { target: "first_fever" }));
-  document.querySelector("#sim-reset-btn")?.addEventListener("click", () => void simAction("/api/simulation/reset"));
+  document.querySelector("#sim-start-btn")?.addEventListener("click", () => {
+    const isPaused = document.querySelector("#sim-state-badge")?.textContent === "Paused";
+    void simAction(isPaused ? "/api/simulation/resume" : "/api/simulation/start", undefined, isPaused ? "Simulation resumed" : "Simulation started");
+  });
+  document.querySelector("#sim-pause-btn")?.addEventListener("click", () => void simAction("/api/simulation/pause", undefined, "Simulation paused"));
+  document.querySelector("#sim-stop-btn")?.addEventListener("click", () => void simAction("/api/simulation/stop", undefined, "Simulation stopped"));
+  document.querySelector("#sim-step-btn")?.addEventListener("click", () => void simAction("/api/simulation/step", { steps: 1 }, "Stepped +1 simulation slot"));
+  document.querySelector("#sim-jump-fever-btn")?.addEventListener("click", () => void simAction("/api/simulation/jump", { target: "first_fever" }, "Jumped to fever window (paused — click Step +1 or Resume)"));
+  document.querySelector("#sim-reset-btn")?.addEventListener("click", () => void simAction("/api/simulation/reset", undefined, "Simulation reset to start (tick 0)"));
   document.querySelector("#sim-speed-select")?.addEventListener("change", (e) => {
-    void simAction("/api/simulation/speed", { speed: Number(e.currentTarget.value) });
+    void simAction("/api/simulation/speed", { speed: Number(e.currentTarget.value) }, `Playback speed set to ${e.currentTarget.value}x`);
   });
 
   document.querySelector("#pred-refresh-btn")?.addEventListener("click", () => void refreshPredictions());
@@ -494,8 +706,12 @@ function bindSimulationAndAiControls() {
   }
 
   document.querySelector("#assistant-fab")?.addEventListener("click", () => activateTab("tab-assistant"));
+  document.querySelector("#ai-lang-select")?.addEventListener("change", () => updateJarvisPresenceUI(false));
+
+  window.addEventListener("schm-auth-change", () => updateJarvisPresenceUI(false));
 
   window.addEventListener("schm-platform-refresh", (event) => {
+    updateJarvisPresenceUI(false);
     const detail = event.detail || {};
     simAiState.children = detail.children || [];
     renderCohortGrid(simAiState.children);
@@ -522,4 +738,5 @@ function bindSimulationAndAiControls() {
 }
 
 bindSimulationAndAiControls();
+updateJarvisPresenceUI(false);
 void refreshSimulationStatus();

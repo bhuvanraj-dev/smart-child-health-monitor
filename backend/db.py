@@ -18,9 +18,11 @@ DEFAULT_STALE_TIMEOUT_SECONDS = int(os.getenv("DEVICE_STALE_TIMEOUT_SECONDS", "1
 
 
 def _connect() -> sqlite3.Connection:
-    connection = sqlite3.connect(DB_PATH, timeout=10)
+    connection = sqlite3.connect(DB_PATH, timeout=30)
     connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA busy_timeout = 15000")
     connection.execute("PRAGMA foreign_keys = ON")
+    connection.execute("PRAGMA synchronous = NORMAL")
     return connection
 
 
@@ -42,6 +44,8 @@ def _utc_now_iso() -> str:
 def initialize_db() -> None:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with _connect() as connection:
+        if str(DB_PATH) != ":memory:":
+            connection.execute("PRAGMA journal_mode = WAL")
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS tokens (
@@ -228,6 +232,38 @@ def initialize_db() -> None:
                 created_at TEXT NOT NULL
             )
             """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS system_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_live_readings_child_ts_id "
+            "ON live_readings(child_id, timestamp, id)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_alerts_child_id_desc "
+            "ON alerts(child_id, id DESC)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_live_alerts_child_id_desc "
+            "ON live_alerts(child_id, id DESC)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_devices_child_id ON devices(child_id)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_notification_logs_child_id_desc "
+            "ON notification_logs(child_id, id DESC)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_data_quality_events_child_id_desc "
+            "ON data_quality_events(child_id, id DESC)"
         )
 
 
@@ -517,6 +553,54 @@ def list_live_readings(child_id: str) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
+def count_live_readings(child_id: str) -> int:
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT COUNT(*) AS cnt FROM live_readings WHERE child_id = ?",
+            (child_id,),
+        ).fetchone()
+    return int(row["cnt"]) if row else 0
+
+
+def list_live_readings_tail(child_id: str, limit: int = 25) -> list[dict[str, Any]]:
+    with _connect() as connection:
+        rows = connection.execute(
+            """
+            SELECT id, child_id, timestamp, temperature_c, source, note, device_id, data_quality
+            FROM (
+                SELECT id, child_id, timestamp, temperature_c, source, note, device_id, data_quality
+                FROM live_readings
+                WHERE child_id = ?
+                ORDER BY timestamp DESC, id DESC
+                LIMIT ?
+            )
+            ORDER BY timestamp ASC, id ASC
+            """,
+            (child_id, limit),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def live_training_progress_counts(child_id: str) -> dict[str, int]:
+    with _connect() as connection:
+        row = connection.execute(
+            """
+            SELECT
+                COUNT(*) AS cnt,
+                COUNT(DISTINCT substr(timestamp, 1, 10)) AS distinct_days,
+                COUNT(DISTINCT substr(timestamp, 12, 2)) AS distinct_hours
+            FROM live_readings
+            WHERE child_id = ?
+            """,
+            (child_id,),
+        ).fetchone()
+    return {
+        "readings": int(row["cnt"]) if row else 0,
+        "distinct_days": int(row["distinct_days"]) if row else 0,
+        "distinct_hours": int(row["distinct_hours"]) if row else 0,
+    }
+
+
 def list_live_children() -> list[str]:
     with _connect() as connection:
         rows = connection.execute(
@@ -646,6 +730,15 @@ def get_user_by_id(user_id: int) -> dict[str, Any] | None:
     return dict(row) if row else None
 
 
+def update_user_role(user_id: int, role: str) -> dict[str, Any] | None:
+    with _connect() as connection:
+        connection.execute(
+            "UPDATE users SET role = ? WHERE id = ?",
+            (role, user_id),
+        )
+    return get_user_by_id(user_id)
+
+
 def set_password_reset_token(
     user_id: int, reset_token_hash: str, expires_at: str
 ) -> None:
@@ -741,6 +834,39 @@ def link_parent_child(
             """,
             (parent_id, child_id, relationship, now),
         )
+
+
+def ensure_demo_children_linked(
+    *, parent_id: int, count: int = 10, relationship: str = "demo_guardian"
+) -> None:
+    """Create simulated child profiles and parent links in one transaction."""
+    now = _utc_now_iso()
+    with _connect() as connection:
+        for index in range(1, count + 1):
+            child_id = f"child_{index}"
+            display_name = f"Child {index}"
+            connection.execute(
+                """
+                INSERT INTO children (
+                    child_id, display_name, age_months, notes, avatar_color,
+                    is_simulated, created_at, updated_at
+                )
+                VALUES (?, ?, NULL, NULL, '#0E6B7A', 1, ?, ?)
+                ON CONFLICT(child_id) DO UPDATE SET
+                    display_name = COALESCE(?, children.display_name),
+                    updated_at = excluded.updated_at
+                """,
+                (child_id, display_name, now, now, display_name),
+            )
+            connection.execute(
+                """
+                INSERT INTO parent_children (parent_id, child_id, relationship, created_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(parent_id, child_id) DO UPDATE SET
+                    relationship = excluded.relationship
+                """,
+                (parent_id, child_id, relationship, now),
+            )
 
 
 def list_user_child_ids(user_id: int) -> list[str]:
@@ -1302,3 +1428,62 @@ def list_data_quality_events(
             params,
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+
+def get_setting(key: str) -> str | None:
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT value FROM system_settings WHERE key = ?",
+            (key,),
+        ).fetchone()
+    return str(row["value"]) if row is not None else None
+
+
+def set_setting(key: str, value: str) -> None:
+    now = _utc_now_iso()
+    with _connect() as connection:
+        connection.execute(
+            """
+            INSERT INTO system_settings (key, value, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at
+            """,
+            (key, value, now),
+        )
+
+
+def get_notification_settings(default_cooldown_minutes: int) -> dict[str, Any]:
+    auto_raw = get_setting("auto_notifications_enabled")
+    auto_enabled = True if auto_raw is None else (auto_raw.strip().lower() in {"1", "true", "yes"})
+    cd_raw = get_setting("cooldown_minutes")
+    if cd_raw is not None:
+        try:
+            cooldown = max(0, int(cd_raw))
+            source = "override"
+        except ValueError:
+            cooldown = int(default_cooldown_minutes)
+            source = "default"
+    else:
+        cooldown = int(default_cooldown_minutes)
+        source = "default"
+    return {
+        "auto_notifications_enabled": auto_enabled,
+        "cooldown_minutes": cooldown,
+        "cooldown_source": source,
+    }
+
+
+def update_notification_settings(
+    *,
+    auto_notifications_enabled: bool | None = None,
+    cooldown_minutes: int | None = None,
+    default_cooldown_minutes: int = 30,
+) -> dict[str, Any]:
+    if auto_notifications_enabled is not None:
+        set_setting("auto_notifications_enabled", "1" if auto_notifications_enabled else "0")
+    if cooldown_minutes is not None:
+        set_setting("cooldown_minutes", str(max(0, int(cooldown_minutes))))
+    return get_notification_settings(default_cooldown_minutes)

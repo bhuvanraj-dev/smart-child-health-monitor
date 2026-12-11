@@ -188,7 +188,7 @@ class SimulationEngine:
         noise = float(self._rng.normal(0.0, float(model["residual_sd"]) * 0.85))
         temp = round(float(np.clip(expected + 0.55 * prev_dev + noise, 34.5, 41.5)), 3)
 
-        history = db.list_live_readings(child_id)[-12:]
+        history = db.list_live_readings_tail(child_id, limit=12)
         eval_rows = history + [
             {
                 "child_id": child_id,
@@ -439,6 +439,7 @@ class SimulationEngine:
                 self.cursor = 0
             elif target == "first_fever":
                 # Jump just 2 slots prior to the first Watch/Fever transition across any child
+                # and hold in paused state so users can inspect or Step +1 across the transition.
                 found_idx = 0
                 for idx, ts in enumerate(self._timestamps):
                     slot = self._by_slot[ts]
@@ -449,18 +450,24 @@ class SimulationEngine:
                         found_idx = max(0, idx - 2)
                         break
                 self.cursor = found_idx
+                if self.running:
+                    self.paused = True
             elif isinstance(target, int):
                 # Interpret integer 8..30 as replay day number
                 day_offset = max(0, min(22, target - 8))
                 self.cursor = min(len(self._timestamps) - 1, day_offset * 48)
+                if self.running:
+                    self.paused = True
             self._last_states.clear()
             return self.status()
 
     def reset(self) -> dict[str, Any]:
         with self._sync_lock:
+            self.paused = False
             self.cursor = 0
             self.ticks_processed = 0
             self.alerts_generated = 0
+            self.last_tick_at = None
             self._last_states.clear()
             self._last_temps.clear()
             self.mode = "historical_replay"
@@ -521,6 +528,7 @@ class SimulationEngine:
 
     async def stop_background(self) -> None:
         self.running = False
+        self.paused = False
         if self._task is not None and not self._task.done():
             self._task.cancel()
             try:
@@ -533,6 +541,16 @@ class SimulationEngine:
 engine = SimulationEngine()
 
 
+def _emit_status_tick() -> dict[str, Any]:
+    st = engine.status()
+    ws_manager.emit_sync(
+        event_type="simulation.tick",
+        child_id=None,
+        payload=st,
+    )
+    return st
+
+
 @router.get("/status")
 def get_simulation_status(_: dict[str, Any] | None = Depends(get_optional_user)) -> dict[str, Any]:
     return engine.status()
@@ -543,13 +561,14 @@ def start_simulation(_: dict[str, Any] = Depends(get_current_user)) -> dict[str,
     engine.start_background()
     if engine.ticks_processed == 0:
         engine.step_once()
-    return engine.status()
+        return engine.status()
+    return _emit_status_tick()
 
 
 @router.post("/pause")
 def pause_simulation(_: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
     engine.paused = True
-    return engine.status()
+    return _emit_status_tick()
 
 
 @router.post("/resume")
@@ -557,7 +576,13 @@ def resume_simulation(_: dict[str, Any] = Depends(get_current_user)) -> dict[str
     if not engine.running:
         engine.start_background()
     engine.paused = False
-    return engine.status()
+    return _emit_status_tick()
+
+
+@router.post("/stop")
+async def stop_simulation(_: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    await engine.stop_background()
+    return _emit_status_tick()
 
 
 @router.post("/step")
@@ -565,6 +590,13 @@ def step_simulation(
     payload: StepRequest,
     _: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
+    if engine.running and not engine.paused:
+        raise HTTPException(
+            status_code=409,
+            detail="Pause simulation before stepping manually.",
+        )
+    engine._ensure_loaded()
+    engine.seed_cohort_profiles_and_models()
     last_result: dict[str, Any] = {}
     for _ in range(payload.steps):
         last_result = engine.step_once()
@@ -572,8 +604,10 @@ def step_simulation(
 
 
 @router.post("/reset")
-def reset_simulation(_: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
-    return engine.reset()
+async def reset_simulation(_: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    await engine.stop_background()
+    engine.reset()
+    return _emit_status_tick()
 
 
 @router.post("/speed")
@@ -582,7 +616,7 @@ def set_simulation_speed(
     _: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     engine.speed = payload.speed
-    return engine.status()
+    return _emit_status_tick()
 
 
 @router.post("/jump")
@@ -590,4 +624,5 @@ def jump_simulation(
     payload: JumpRequest,
     _: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    return engine.jump(payload.target)
+    engine.jump(payload.target)
+    return _emit_status_tick()

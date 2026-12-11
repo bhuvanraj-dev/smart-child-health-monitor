@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { StatusBadge } from "../components/StatusBadge";
 import { TemperatureChart } from "../components/TemperatureChart";
 import { useAuth } from "../context/AuthContext";
@@ -11,19 +11,37 @@ export const ChildProfileScreen: React.FC = () => {
   const { palette } = useTheme();
   const { childrenList, selectedChildId, setSelectedChildId, refreshData } = useAuth();
   const [detail, setDetail] = useState<ChildDetail | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [newChildId, setNewChildId] = useState("");
   const [newDisplayName, setNewDisplayName] = useState("");
   const [formMsg, setFormMsg] = useState<string | null>(null);
 
-  const activeId = selectedChildId || childrenList[0]?.child_id || "";
+  const activeChild = childrenList.find((c) => c.child_id === selectedChildId) || childrenList[0] || null;
+  const activeId = activeChild?.child_id || "";
 
-  useEffect(() => {
-    if (!activeId) {
+  const loadDetail = useCallback(async (targetId: string) => {
+    if (!targetId) {
       setDetail(null);
       return;
     }
-    api.getChildDetail(activeId, 14).then(setDetail).catch(() => {});
-  }, [activeId]);
+    setLoadingDetail(true);
+    setDetailError(null);
+    try {
+      const res = await api.getChildDetail(targetId, 14);
+      setDetail(res);
+    } catch (err) {
+      setDetailError(err instanceof Error ? err.message : "Could not load child profile.");
+    } finally {
+      setLoadingDetail(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setDetail(null);
+    if (!activeId) return;
+    void loadDetail(activeId);
+  }, [activeId, activeChild?.last_valid_timestamp, loadDetail]);
 
   const handleAddChild = async () => {
     setFormMsg(null);
@@ -51,7 +69,21 @@ export const ChildProfileScreen: React.FC = () => {
       style={{ flex: 1, backgroundColor: palette.background }}
       contentContainerStyle={styles.container}
     >
-      <Text style={[styles.heading, { color: palette.heading }]}>Child Profile</Text>
+      <View style={styles.rowBetween}>
+        <Text style={[styles.heading, { color: palette.heading }]}>Child Profile</Text>
+        {loadingDetail && <ActivityIndicator size="small" color={palette.primary} />}
+      </View>
+
+      {detailError && (
+        <View style={[styles.card, { backgroundColor: palette.feverTint, borderColor: palette.fever }]}>
+          <Text style={{ color: palette.fever, fontWeight: "700" }}>{detailError}</Text>
+          {activeId ? (
+            <TouchableOpacity onPress={() => void loadDetail(activeId)}>
+              <Text style={{ color: palette.primary, fontWeight: "800" }}>Retry</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      )}
 
       {detail && (
         <>

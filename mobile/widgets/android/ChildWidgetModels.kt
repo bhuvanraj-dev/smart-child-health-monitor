@@ -49,6 +49,14 @@ object WidgetStorage {
             .apply()
     }
 
+    fun clear(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_PAYLOAD)
+            .remove(KEY_API_URL)
+            .remove(KEY_ACCESS_TOKEN)
+            .apply()
+    }
+
     fun getApiUrl(context: Context): String? =
         prefs(context).getString(KEY_API_URL, null)
 

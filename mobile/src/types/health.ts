@@ -273,3 +273,27 @@ export interface WidgetSummaryPayload {
   highest_risk_child?: WidgetChildSnapshot | null;
   children: WidgetChildSnapshot[];
 }
+
+export interface NotificationSettingsRecord {
+  auto_notifications_enabled: boolean;
+  cooldown_minutes: number;
+  cooldown_source: "default" | "override";
+  push_enabled: boolean;
+  push_error: string | null;
+  simulation_running: boolean;
+  simulation_paused: boolean;
+}
+
+export interface DemoNotificationResponse {
+  sent: boolean;
+  sent_count: number;
+  total_tokens: number;
+  reason: string;
+  deliveries: Array<{
+    platform: string | null;
+    token_hint: string;
+    sent: boolean;
+    message_id?: string | null;
+    error?: string | null;
+  }>;
+}

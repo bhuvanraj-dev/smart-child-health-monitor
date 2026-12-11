@@ -1,21 +1,40 @@
 services:
   - type: web
-    plan: free
+    # Starter (or higher) plan is required on Render to attach a persistent disk for SQLite.
+    plan: starter
     name: smart-child-health-monitor
     runtime: python
     buildCommand: pip install -r requirements.txt && python scripts/build_data.py
-    startCommand: python -m uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    startCommand: python -m uvicorn backend.main:app --host 0.0.0.0 --port $PORT --workers 1
     healthCheckPath: /health
+    disk:
+      name: child-health-data
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
+      - key: APP_ENV
+        value: "production"
+      - key: DEMO_AUTH_ENABLED
+        value: "0"
+      - key: EXPOSE_RESET_TOKEN
+        value: "0"
+      - key: TRUST_PROXY_HEADERS
+        value: "1"
+      - key: SIMULATION_AUTO_START
+        value: "1"
       - key: COOLDOWN_MINUTES
         value: "30"
       - key: DATABASE_PATH
-        value: backend/alerts.db
-      - key: ALLOWED_ORIGINS
-        value: http://localhost:8000
-      - key: GOOGLE_APPLICATION_CREDENTIALS
+        value: /var/data/alerts.db
+      - key: LIVE_MODEL_PATH
+        value: /var/data/live_models.json
+      - key: JWT_SECRET
         sync: false
       - key: ADMIN_TOKEN
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: GOOGLE_APPLICATION_CREDENTIALS
         sync: false
       - key: FIREBASE_CREDENTIALS_JSON
         sync: false

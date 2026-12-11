@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "876912067884",
+    "project_id": "smart-child-health-monitor",
+    "storage_bucket": "smart-child-health-monitor.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:876912067884:android:fab81c3f5da63fb0725889",
+        "android_client_info": {
+          "package_name": "com.smartchildmonitor.parent"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAanPg4IhP-fi67-J6QqbVXsCPZJqFhFHE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

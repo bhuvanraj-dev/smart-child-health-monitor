@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
-import * as FileSystem from "expo-file-system";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
@@ -18,6 +18,8 @@ interface ReportSummary {
   alerts: Array<{ id: number }>;
 }
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 export const ReportsScreen: React.FC = () => {
   const { palette } = useTheme();
   const { childrenList, selectedChildId } = useAuth();
@@ -26,54 +28,99 @@ export const ReportsScreen: React.FC = () => {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [summary, setSummary] = useState<ReportSummary | null>(null);
+  const [loadingSummary, setLoadingSummary] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const validateDateRange = (): { startIso?: string; endIso?: string } | null => {
+    const start = startDate.trim();
+    const end = endDate.trim();
+    if (start && !DATE_RE.test(start)) {
+      setErrorMsg("Enter Start Date in YYYY-MM-DD format.");
+      return null;
+    }
+    if (end && !DATE_RE.test(end)) {
+      setErrorMsg("Enter End Date in YYYY-MM-DD format.");
+      return null;
+    }
+    if (start && end && start > end) {
+      setErrorMsg("Start Date must be on or before End Date.");
+      return null;
+    }
+    return {
+      startIso: start ? `${start}T00:00:00Z` : undefined,
+      endIso: end ? `${end}T23:59:59Z` : undefined,
+    };
+  };
 
   const loadSummary = async () => {
     if (!childId) return;
+    setErrorMsg(null);
+    const parsed = validateDateRange();
+    if (!parsed) return;
+
     const params = new URLSearchParams();
-    if (startDate.trim()) params.set("start_date", `${startDate.trim()}T00:00:00Z`);
-    if (endDate.trim()) params.set("end_date", `${endDate.trim()}T23:59:59Z`);
+    if (parsed.startIso) params.set("start_date", parsed.startIso);
+    if (parsed.endIso) params.set("end_date", parsed.endIso);
     const qs = params.toString() ? `?${params.toString()}` : "";
+
+    setLoadingSummary(true);
     try {
       const res = await api.request<ReportSummary>(
         `/api/reports/child/${encodeURIComponent(childId)}/summary${qs}`
       );
       setSummary(res);
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : "Could not load summary.");
+      setSummary(null);
+      setErrorMsg(err instanceof Error ? err.message : "Could not load summary.");
+    } finally {
+      setLoadingSummary(false);
     }
   };
 
   useEffect(() => {
+    setSummary(null);
+    setStatusMsg(null);
+    setErrorMsg(null);
     void loadSummary();
   }, [childId]);
 
   const handleDownloadAndShare = async () => {
-    if (!childId) return;
+    if (!childId || downloading) return;
+    setErrorMsg(null);
+    const parsed = validateDateRange();
+    if (!parsed) return;
+
+    const baseDir = FileSystem.documentDirectory || FileSystem.cacheDirectory;
+    if (!baseDir) {
+      setErrorMsg("Local device storage is unavailable for saving PDF reports.");
+      return;
+    }
+
+    setDownloading(true);
     setStatusMsg("Downloading PDF report…");
     try {
-      const url = api.getReportPdfUrl(
+      const targetUri = `${baseDir}health-report-${childId}.pdf`;
+      const savedUri = await api.downloadReportPdf(
         childId,
-        startDate.trim() ? `${startDate.trim()}T00:00:00Z` : undefined,
-        endDate.trim() ? `${endDate.trim()}T23:59:59Z` : undefined
+        targetUri,
+        (url, uri, opts) => FileSystem.downloadAsync(url, uri, opts),
+        parsed.startIso,
+        parsed.endIso
       );
-      const token = api.getAccessToken();
-      const targetUri = `${FileSystem.documentDirectory}health-report-${childId}.pdf`;
-      const download = await FileSystem.downloadAsync(url, targetUri, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
-      if (download.status !== 200) {
-        throw new Error(`Report download failed (HTTP ${download.status}).`);
-      }
-      setStatusMsg(`Saved to ${download.uri}`);
+      setStatusMsg(`Saved to ${savedUri}`);
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(download.uri, {
+        await Sharing.shareAsync(savedUri, {
           mimeType: "application/pdf",
           dialogTitle: `Health Report - ${childId}`,
         });
       }
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : "PDF download failed.");
+      setStatusMsg(null);
+      setErrorMsg(err instanceof Error ? err.message : "PDF download failed.");
+    } finally {
+      setDownloading(false);
     }
   };
 
@@ -103,12 +150,17 @@ export const ReportsScreen: React.FC = () => {
           />
         </View>
         <TouchableOpacity
-          onPress={loadSummary}
-          style={[styles.secondaryBtn, { borderColor: palette.primary }]}
+          disabled={loadingSummary}
+          onPress={() => void loadSummary()}
+          style={[styles.secondaryBtn, { borderColor: palette.primary, opacity: loadingSummary ? 0.6 : 1 }]}
         >
-          <Text style={{ color: palette.primary, fontWeight: "700" }}>Refresh Report Preview</Text>
+          <Text style={{ color: palette.primary, fontWeight: "700" }}>
+            {loadingSummary ? "Refreshing Preview…" : "Refresh Report Preview"}
+          </Text>
         </TouchableOpacity>
       </View>
+
+      {loadingSummary && !summary && <ActivityIndicator size="small" color={palette.primary} />}
 
       {summary && (
         <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
@@ -124,13 +176,20 @@ export const ReportsScreen: React.FC = () => {
             Data sources: {summary.sources.join(", ") || "None"}
           </Text>
           <TouchableOpacity
-            onPress={handleDownloadAndShare}
-            style={[styles.primaryBtn, { backgroundColor: palette.primary }]}
+            disabled={downloading}
+            onPress={() => void handleDownloadAndShare()}
+            style={[styles.primaryBtn, { backgroundColor: palette.primary, opacity: downloading ? 0.6 : 1 }]}
           >
             <Text style={{ color: palette.primaryText, fontWeight: "700" }}>
-              Download &amp; Share PDF Report
+              {downloading ? "Downloading PDF…" : "Download & Share PDF Report"}
             </Text>
           </TouchableOpacity>
+        </View>
+      )}
+
+      {errorMsg && (
+        <View style={[styles.card, { backgroundColor: palette.feverTint, borderColor: palette.fever }]}>
+          <Text style={{ color: palette.fever, fontWeight: "700" }}>{errorMsg}</Text>
         </View>
       )}
 

@@ -1,16 +1,30 @@
 {
   "compilerOptions": {
-    "target": "esnext",
-    "module": "commonjs",
-    "jsx": "react-native",
+    "target": "ESNext",
+    "module": "preserve",
+    "jsx": "react-jsx",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "allowSyntheticDefaultImports": true,
     "noEmit": true,
-    "baseUrl": "."
+    "types": [
+      "jest",
+      "node"
+    ]
   },
-  "include": ["src/**/*", "App.tsx", "index.ts", "__tests__/**/*"]
+  "include": [
+    "src/**/*",
+    "App.tsx",
+    "index.ts",
+    "__tests__/**/*"
+  ],
+  "exclude": [
+    "node_modules",
+    "android",
+    "ios"
+  ],
+  "extends": "expo/tsconfig.base"
 }
