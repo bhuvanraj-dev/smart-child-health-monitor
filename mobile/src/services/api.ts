@@ -1,4 +1,4 @@
-import * as SecureStore from "expo-secure-store";
+﻿import * as SecureStore from "expo-secure-store";
 import Constants from "expo-constants";
 import {
   AlertRecord,
@@ -23,7 +23,7 @@ const ACCESS_KEY = "schm_access_token";
 const REFRESH_KEY = "schm_refresh_token";
 const USER_KEY = "schm_user_profile";
 const API_URL_OVERRIDE_KEY = "schm_api_url";
-export const DEFAULT_API_TIMEOUT_MS = 15_000;
+export const DEFAULT_API_TIMEOUT_MS = 45_000;
 
 export function getDefaultApiBaseUrl(): string {
   const envUrl = process.env.EXPO_PUBLIC_API_URL;
@@ -32,7 +32,7 @@ export function getDefaultApiBaseUrl(): string {
   if (typeof extraUrl === "string" && extraUrl.trim()) {
     return extraUrl.replace(/\/+$/, "");
   }
-  return "http://localhost:8001";
+  return "https://smart-child-health-monitor-lh70.onrender.com";
 }
 
 export type ApiErrorCode = "http" | "timeout" | "network";
@@ -102,7 +102,19 @@ class ApiClient {
       SecureStore.getItemAsync(REFRESH_KEY),
       SecureStore.getItemAsync(USER_KEY),
     ]);
-    if (savedUrl) this.baseUrl = savedUrl;
+    const normalizedSavedUrl = savedUrl?.trim().replace(/\/+$/, "");
+    const savedUrlIsLocal = Boolean(
+      normalizedSavedUrl &&
+      /^(https?:\/\/)?(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?$/i.test(normalizedSavedUrl)
+    );
+    if (normalizedSavedUrl && !savedUrlIsLocal) {
+      this.baseUrl = normalizedSavedUrl;
+    } else {
+      this.baseUrl = getDefaultApiBaseUrl();
+      if (savedUrlIsLocal) {
+        await SecureStore.setItemAsync(API_URL_OVERRIDE_KEY, this.baseUrl);
+      }
+    }
     this.accessToken = access;
     this.refreshToken = refresh;
     let cachedUser: UserProfile | null = null;
@@ -573,3 +585,4 @@ class ApiClient {
 }
 
 export const api = new ApiClient();
+

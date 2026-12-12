@@ -35,7 +35,8 @@
       "expo-status-bar"
     ],
     "extra": {
-      "apiBaseUrl": "http://10.0.2.2:8001"
+      "apiBaseUrl": "https://smart-child-health-monitor-lh70.onrender.com"
     }
   }
 }
+

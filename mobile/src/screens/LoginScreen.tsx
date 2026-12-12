@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -168,7 +168,7 @@ export const LoginScreen: React.FC<{
             onChangeText={setServerUrl}
             onEndEditing={() => void probeHealth(serverUrl, true)}
             autoCapitalize="none"
-            placeholder="http://10.0.2.2:8001"
+            placeholder="https://smart-child-health-monitor-lh70.onrender.com"
             placeholderTextColor={palette.muted}
             style={[styles.input, { color: palette.text, borderColor: palette.border, backgroundColor: palette.surfaceSubtle }]}
           />
@@ -224,3 +224,4 @@ const styles = StyleSheet.create({
   primaryBtnText: { fontSize: 15, fontWeight: "700" },
   linkRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 12 },
 });
+
