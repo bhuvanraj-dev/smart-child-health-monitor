@@ -17,8 +17,10 @@ from backend.security import (
     create_refresh_token,
     decode_token,
     get_current_user,
+    get_demo_auth_allowed_email,
     hash_password,
     is_demo_auth_enabled,
+    is_production_mode,
     is_reset_token_exposure_enabled,
     rate_limit_login,
     rate_limit_password_reset_confirm,
@@ -157,25 +159,56 @@ def login(payload: LoginRequest) -> dict[str, Any]:
     return _auth_response(user)
 
 
-@router.post("/demo-login")
+@router.post("/demo-login", dependencies=[Depends(rate_limit_login)])
 def demo_login(payload: DemoLoginRequest) -> dict[str, Any]:
     if not is_demo_auth_enabled():
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Development demo authentication is disabled.",
+            detail="Demo authentication is disabled or not configured.",
         )
-    user = db.get_user_by_email(payload.email)
-    if user is None:
-        role_label = "Clinician" if payload.role == "clinician" else "Parent"
-        local_name = payload.email.split("@", 1)[0].replace(".", " ").title() or f"Demo {role_label}"
-        user = db.create_user(
-            email=payload.email,
-            full_name=f"{local_name} (Demo)",
-            password_hash=hash_password(payload.password),
-            role=payload.role,
-        )
-    elif user.get("role") in {"parent", "clinician"} and user.get("role") != payload.role:
-        user = db.update_user_role(int(user["id"]), payload.role) or user
+
+    if is_production_mode():
+        allowed_email = get_demo_auth_allowed_email()
+        if not allowed_email or not secrets.compare_digest(payload.email, allowed_email):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This account is not permitted to use demo login.",
+            )
+        if payload.role != "parent":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Demo login is restricted to the parent account.",
+            )
+        user = db.get_user_by_email(allowed_email)
+        if user is None or not verify_password(payload.password, user["password_hash"]):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid email or password.",
+            )
+        if not user.get("is_active", 1):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Account is deactivated.",
+            )
+        if user.get("role") != "parent":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="The configured demo account must have the parent role.",
+            )
+    else:
+        user = db.get_user_by_email(payload.email)
+        if user is None:
+            role_label = "Clinician" if payload.role == "clinician" else "Parent"
+            local_name = payload.email.split("@", 1)[0].replace(".", " ").title() or f"Demo {role_label}"
+            user = db.create_user(
+                email=payload.email,
+                full_name=f"{local_name} (Demo)",
+                password_hash=hash_password(payload.password),
+                role=payload.role,
+            )
+        elif user.get("role") in {"parent", "clinician"} and user.get("role") != payload.role:
+            user = db.update_user_role(int(user["id"]), payload.role) or user
+
     db.ensure_demo_children_linked(
         parent_id=int(user["id"]),
         count=10,

@@ -66,10 +66,19 @@ def _demo_auth_env_enabled() -> bool:
     return os.getenv("DEMO_AUTH_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
 
 
+def get_demo_auth_allowed_email() -> str:
+    email = os.getenv("DEMO_AUTH_ALLOWED_EMAIL", "").strip().lower()
+    if "@" not in email or "." not in email.split("@", 1)[-1] or any(ch.isspace() for ch in email):
+        return ""
+    return email
+
+
 def is_demo_auth_enabled() -> bool:
-    if is_production_mode():
+    if not _demo_auth_env_enabled():
         return False
-    return _demo_auth_env_enabled()
+    if is_production_mode():
+        return bool(get_demo_auth_allowed_email())
+    return True
 
 
 def _validate_jwt_secret() -> str:
@@ -144,9 +153,10 @@ def get_allowed_origins() -> list[str]:
 def validate_security_config() -> None:
     if not is_production_mode():
         return
-    if _demo_auth_env_enabled():
+    if _demo_auth_env_enabled() and not get_demo_auth_allowed_email():
         raise RuntimeError(
-            "Production startup blocked: DEMO_AUTH_ENABLED cannot be enabled in production."
+            "Production startup blocked: DEMO_AUTH_ENABLED requires "
+            "DEMO_AUTH_ALLOWED_EMAIL to contain one valid email address."
         )
     if _expose_reset_token_env_enabled():
         raise RuntimeError(

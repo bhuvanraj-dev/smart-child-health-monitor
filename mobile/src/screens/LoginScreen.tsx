@@ -168,7 +168,7 @@ export const LoginScreen: React.FC<{
             onChangeText={setServerUrl}
             onEndEditing={() => void probeHealth(serverUrl, true)}
             autoCapitalize="none"
-            placeholder="https://smart-child-health-monitor-lh70.onrender.com"
+            placeholder="https://smart-child-health-monitor-ya3b.onrender.com"
             placeholderTextColor={palette.muted}
             style={[styles.input, { color: palette.text, borderColor: palette.border, backgroundColor: palette.surfaceSubtle }]}
           />

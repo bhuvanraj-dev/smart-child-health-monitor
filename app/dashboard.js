@@ -2,7 +2,7 @@ import { applyChartTheme, getChartPalette } from "./theme.js";
 
 const API_BASE_URL = window.location.origin === "http://localhost:8000"
   ? "http://localhost:8001"
-  : "https://smart-child-health-monitor-lh70.onrender.com";
+  : "https://smart-child-health-monitor-ya3b.onrender.com";
 const DATA_SOURCE = "Simulated dataset";
 
 const state = {

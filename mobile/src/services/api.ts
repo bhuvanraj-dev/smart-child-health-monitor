@@ -32,7 +32,7 @@ export function getDefaultApiBaseUrl(): string {
   if (typeof extraUrl === "string" && extraUrl.trim()) {
     return extraUrl.replace(/\/+$/, "");
   }
-  return "https://smart-child-health-monitor-lh70.onrender.com";
+  return "https://smart-child-health-monitor-ya3b.onrender.com";
 }
 
 export type ApiErrorCode = "http" | "timeout" | "network";
