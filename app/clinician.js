@@ -1,6 +1,6 @@
 import { applyChartTheme } from "./theme.js";
 
-const API_BASE = window.location.origin === "http://localhost:8000" ? "http://localhost:8001" : "";
+const API_BASE = window.location.origin === "http://localhost:8000" ? "http://localhost:8001" : "https://smart-child-health-monitor-lh70.onrender.com";
 
 const clinician = {
   children: [],

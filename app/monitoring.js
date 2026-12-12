@@ -2,7 +2,7 @@ import { applyChartTheme, getChartPalette } from "./theme.js";
 
 const API_BASE_URL = window.location.origin === "http://localhost:8000"
   ? "http://localhost:8001"
-  : "";
+  : "https://smart-child-health-monitor-lh70.onrender.com";
 
 const TOKEN_STORAGE_KEY = "schm_auth_tokens";
 
